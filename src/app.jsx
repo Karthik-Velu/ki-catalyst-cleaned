@@ -1,7 +1,7 @@
 /* global React, ReactDOM, Topbar, StepperSidebar, RailSidebar, AnalyticsTabs, Tweaks,
    DpdConfig, DpdDelta, TapeSummary, EclComputation, PartPlaceholder,
    TransitionMatrix, BookSegmentation, VintageCurves, KiScoreML, LgdConfig,
-   PoolOptimizer, FilterEngine, DraftPools, PoolWorkbench, PoolModeSelector, Structuring,
+   PoolOptimizer, FilterEngine, DraftPools, PoolWorkbench, PoolModeSelector, PoolReview, Structuring,
    Icon, Tag, DATA */
 // ============ App root ============
 
@@ -20,6 +20,7 @@ const VIEW_TITLES = {
   'filter-engine':   { cat: 'Pool construction',   title: 'Filter Engine',          sub: 'Build AND/OR/if-then-else filter rules, inspect pool composition, and review excluded loans. ECL definition locked upstream.', story: 'M2-B1' },
   'draft-pools':     { cat: 'Pool construction',   title: 'Draft Pool Management',  sub: 'Construct multiple named draft pools simultaneously and compare them side-by-side with the full portfolio as the pinned baseline.', story: 'M2-B5' },
   'pool-mode':       { cat: 'Pool construction',   title: 'Pool Mode',              sub: 'Choose how the pool is defined — constructed from scratch, or pre-defined and reviewed for weak loans.', story: 'M2-B0' },
+  'pool-review':     { cat: 'Pool construction',   title: 'Pool Review',            sub: 'Pre-defined pool — review health flags, swap out weak loans, and confirm the offered pool before structuring.', story: 'M2-B0r' },
   'pool-workbench':  { cat: 'Pool construction',   title: 'Pool Workbench',         sub: 'Build, optimise and compare draft pools in one workspace. Filter rules, optimiser suggestions and live metrics on a single canvas. ECL definition locked upstream.', story: 'M2-B' },
   'structuring':     { cat: 'Structuring',          title: 'Structuring Workbench',  sub: 'Configure deal type, tranche stack (or term-loan), waterfall mechanics, projected cashflow and scenario economics in a single workspace.', story: 'M2-C' },
 };
@@ -28,6 +29,7 @@ const App = () => {
   const [part, setPart] = React.useState('A');
   const [step, setStep] = React.useState('book-seg');
   const [filterInitialRules, setFilterInitialRules] = React.useState(null);
+  const [poolMode, setPoolMode] = React.useState(null); // 'construct' | 'review' | null
   const [tweaks, setTweaks] = React.useState(() => {
     const fromStorage = (() => { try { const v = localStorage.getItem('kc_sidebar_style'); return v ? { sidebarStyle: v } : null; } catch { return null; } })();
     return { sidebarStyle: 'stepper', density: 'comfortable', accent: 'amber', ...(window.__TWEAKS__ || {}), ...(fromStorage || {}) };
@@ -122,12 +124,13 @@ const App = () => {
     }
     if (part === 'B') {
       switch (step) {
-        case 'pool-mode':      return <PoolModeSelector onContinue={(r) => { setStep(r.mode === 'review' ? 'pool-workbench' : 'pool-workbench'); }} />;
+        case 'pool-mode':      return <PoolModeSelector onContinue={(r) => { setPoolMode(r.mode); setStep(r.mode === 'review' ? 'pool-review' : 'pool-workbench'); }} />;
+        case 'pool-review':    return <PoolReview onChangeMode={() => { setPoolMode(null); setStep('pool-mode'); }} onContinue={() => { setPart('C'); setStep('structuring'); }} />;
         case 'pool-optimizer': return <PoolOptimizer onApplyToFilter={handleApplyToFilter} />;
         case 'filter-engine':  return <FilterEngine key={JSON.stringify(filterInitialRules)} initialRules={filterInitialRules} />;
         case 'draft-pools':    return <DraftPools />;
         case 'pool-workbench': return <PoolWorkbench />;
-        default: return <PoolModeSelector onContinue={(r) => { setStep('pool-workbench'); }} />;
+        default: return <PoolModeSelector onContinue={(r) => { setPoolMode(r.mode); setStep(r.mode === 'review' ? 'pool-review' : 'pool-workbench'); }} />;
       }
     }
     if (part === 'C') {

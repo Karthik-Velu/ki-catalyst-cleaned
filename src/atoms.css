@@ -262,6 +262,10 @@
 .btn--outline:hover:not(:disabled) { border-color: var(--ink-400); color: var(--ink-900); background: #fff; }
 .btn--ghost { color: var(--ink-600); }
 .btn--ghost:hover:not(:disabled) { background: var(--ink-100); color: var(--ink-900); }
+.btn--bad {
+  background: var(--bad-600, #dc2626); color: #fff; border-color: var(--bad-600, #dc2626);
+}
+.btn--bad:hover:not(:disabled) { background: var(--bad-700, #b91c1c); border-color: var(--bad-700, #b91c1c); }
 .btn--sm { padding: 5px 10px; font-size: 12px; }
 .btn--lg { padding: 10px 18px; font-size: 14px; }
 
