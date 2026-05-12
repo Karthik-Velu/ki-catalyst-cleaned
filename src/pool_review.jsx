@@ -75,6 +75,12 @@ const PoolReview = ({ onContinue, onChangeMode } = {}) => {
   const [replacements, setReplacements] = useStatePR({}); // loanId -> substitute loan id
   const [removed, setRemoved] = useStatePR(new Set()); // loanIds removed (resolved critical)
 
+  // Suggest-swaps panel state
+  const [swapBudgetPct, setSwapBudgetPct] = useStatePR(5);    // % of pool by count
+  const [swapObjective, setSwapObjective] = useStatePR('ecl'); // 'ecl' | 'par' | 'concentration'
+  const [suggestions, setSuggestions]     = useStatePR(null);  // null until generated
+  const [generating, setGenerating]       = useStatePR(false);
+
   // All mock offered loans (one per index up to OFFERED_PR.loans)
   const allLoans = useMemoPR(() => {
     const out = new Array(OFFERED_PR.loans);
@@ -112,6 +118,61 @@ const PoolReview = ({ onContinue, onChangeMode } = {}) => {
     });
     return out.slice(0, 200);
   }, [flaggedLoans, search, filterSev, sortKey]);
+
+  // ---- Suggest swaps: rank flagged loans by improvement potential, generate substitutes ----
+  const generateSuggestions = () => {
+    setGenerating(true);
+    setTimeout(() => {
+      const budget = Math.max(1, Math.round((OFFERED_PR.loans * swapBudgetPct) / 100));
+      // Rank candidates to remove: critical first, then high-DPD, then low-grade
+      const ranked = flaggedLoans
+        .filter(l => l.flag.severity !== 'ok' && !replacements[l.id])
+        .map(l => {
+          const sevScore = { critical: 1000, high: 200, medium: 40 }[l.flag.severity] || 0;
+          const dpdScore = Math.min(l.dpd, 365);
+          const gradeScore = ['D','E','F'].includes(l.grade) ? 80 : 0;
+          // Objective tweaks
+          let bias = 0;
+          if (swapObjective === 'ecl') bias += sevScore + dpdScore;
+          if (swapObjective === 'par') bias += dpdScore * 2;
+          if (swapObjective === 'concentration') bias += gradeScore + (l.outstanding > 2000000 ? 50 : 0);
+          return { loan: l, score: sevScore + dpdScore + gradeScore + bias };
+        })
+        .sort((a, b) => b.score - a.score)
+        .slice(0, budget);
+
+      // Pair each removal with a candidate substitute
+      const out = ranked.map(({ loan }) => {
+        const cands = substitutesFor(loan);
+        const sub = cands[0] || null;
+        // Estimated improvement based on flag severity + objective
+        const baseImp = { critical: 0.18, high: 0.09, medium: 0.03 }[loan.flag.severity] || 0;
+        const projEclDelta = -(baseImp * (swapObjective === 'ecl' ? 1.2 : 0.9));
+        return { loan, substitute: sub, projEclDelta };
+      });
+
+      setSuggestions(out);
+      setGenerating(false);
+    }, 600);
+  };
+
+  const applyAllSuggestions = () => {
+    if (!suggestions) return;
+    const nextRepl = { ...replacements };
+    for (const s of suggestions) {
+      if (s.substitute) nextRepl[s.loan.id] = s.substitute;
+    }
+    setReplacements(nextRepl);
+    setSuggestions(null);
+  };
+
+  const applySingleSuggestion = (s) => {
+    if (!s.substitute) return;
+    setReplacements({ ...replacements, [s.loan.id]: s.substitute });
+    setSuggestions(suggestions.filter(x => x.loan.id !== s.loan.id));
+  };
+
+  const totalProjEcl = suggestions ? suggestions.reduce((a, s) => a + s.projEclDelta, 0) : 0;
 
   // Substitutes for swap drawer — pick 5 loans from the same product type with better profile.
   const substitutesFor = (loan) => {
@@ -235,6 +296,105 @@ const PoolReview = ({ onContinue, onChangeMode } = {}) => {
             desc="Loans in this group pass all current health checks."
             onView={() => setFilterSev('ok')} />
         </div>
+      </section>
+
+      {/* ===== Suggest swaps panel ===== */}
+      <section className="prv__opt">
+        <div className="prv__opt-hdr">
+          <div>
+            <div className="prv__opt-title">Optimizer · suggest swaps</div>
+            <div className="prv__opt-sub">
+              Set a swap budget and objective; the platform ranks the worst loans, pairs each with a similarity-matched
+              substitute from the rest of the portfolio, and projects the improvement.
+            </div>
+          </div>
+        </div>
+
+        <div className="prv__opt-controls">
+          <label className="prv__opt-ctrl">
+            <span className="prv__opt-ctrl-label">Swap budget</span>
+            <div className="prv__opt-budget">
+              <input
+                type="range" min="1" max="25" step="1"
+                value={swapBudgetPct}
+                onChange={e => { setSwapBudgetPct(+e.target.value); setSuggestions(null); }}
+              />
+              <span className="prv__opt-budget-val">
+                {swapBudgetPct}% · up to {Math.round((OFFERED_PR.loans * swapBudgetPct) / 100).toLocaleString()} loans
+              </span>
+            </div>
+          </label>
+          <label className="prv__opt-ctrl">
+            <span className="prv__opt-ctrl-label">Objective</span>
+            <select
+              className="prv__select"
+              value={swapObjective}
+              onChange={e => { setSwapObjective(e.target.value); setSuggestions(null); }}
+            >
+              <option value="ecl">Minimise ECL rate</option>
+              <option value="par">Minimise PAR 30 / 90</option>
+              <option value="concentration">Reduce concentration risk</option>
+            </select>
+          </label>
+          <Button variant="primary" size="md" onClick={generateSuggestions} disabled={generating}>
+            {generating ? '⚡ Generating…' : suggestions ? '↻ Regenerate' : '⚡ Generate suggestions'}
+          </Button>
+        </div>
+
+        {suggestions && (
+          <div className="prv__opt-results">
+            <div className="prv__opt-results-hdr">
+              <div className="prv__opt-results-count">
+                <strong>{suggestions.length}</strong> swap{suggestions.length === 1 ? '' : 's'} suggested
+              </div>
+              <div className="prv__opt-results-impact">
+                Projected ECL rate change: <strong style={{ color: 'var(--good-700)' }}>{totalProjEcl.toFixed(2)} pp</strong>
+              </div>
+              <Button variant="primary" size="sm" onClick={applyAllSuggestions}>
+                Apply all
+              </Button>
+            </div>
+            <div className="prv__opt-list">
+              {suggestions.map(s => (
+                <div key={s.loan.id} className="prv__opt-row">
+                  <div className="prv__opt-row-remove">
+                    <div className="prv__opt-row-eyebrow">Remove</div>
+                    <div className="prv__opt-row-id">{s.loan.id}</div>
+                    <div className="prv__opt-row-meta">
+                      {s.loan.product} · {fmtK(s.loan.outstanding)} · DPD {s.loan.dpd} · {s.loan.flag.reason}
+                    </div>
+                  </div>
+                  <div className="prv__opt-row-arrow" aria-hidden="true">→</div>
+                  <div className="prv__opt-row-add">
+                    <div className="prv__opt-row-eyebrow">Add</div>
+                    {s.substitute ? (
+                      <>
+                        <div className="prv__opt-row-id">{s.substitute.id}</div>
+                        <div className="prv__opt-row-meta">
+                          {s.substitute.product} · {fmtK(s.substitute.outstanding)} · DPD {s.substitute.dpd} · Grade {s.substitute.grade}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="prv__opt-row-meta">No eligible substitute found</div>
+                    )}
+                  </div>
+                  <div className="prv__opt-row-impact">
+                    <div className="prv__opt-row-eyebrow">Δ ECL</div>
+                    <div className="prv__opt-row-impact-val">{s.projEclDelta.toFixed(2)} pp</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="prv__opt-row-btn"
+                    onClick={() => applySingleSuggestion(s)}
+                    disabled={!s.substitute}
+                  >
+                    Apply
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* ===== Loan table ===== */}
