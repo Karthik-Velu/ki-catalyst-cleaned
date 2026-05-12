@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<script type="application/json" id="cowork-artifact-meta">
+{
+  "name": "Ki Catalyst M2 Workspace",
+  "schemaVersion": 1,
+  "description": "Master Module 2 workspace wireframe — all 5 parts (Analytics, Pool Construction, Structuring, Deal Note, Gates) in one interactive UI. Referenced by all 35 Module 2 stories."
+}
+</script>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ki catalyst — Module 2: Deal Analytics & Structuring</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f0f2f5; color: #1a1a2e; font-size: 13px; }
+
+  .topbar { background: #1a1a2e; color: #fff; padding: 0 20px; display: flex; align-items: center; height: 48px; gap: 16px; }
+  .topbar .logo { font-size: 15px; font-weight: 700; letter-spacing: 0.5px; color: #e8b86d; }
+  .topbar .module-label { font-size: 11px; color: #8a8aaa; border-left: 1px solid #333; padding-left: 16px; }
+  .topbar .deal-tag { margin-left: auto; background: #2d2d4e; border: 1px solid #4a4a6e; border-radius: 4px; padding: 3px 10px; font-size: 11px; color: #b0b0d0; }
+
+  .part-tabs { background: #fff; border-bottom: 1px solid #e0e0ec; display: flex; padding: 0 20px; }
+  .part-tab { padding: 12px 18px; font-size: 12px; font-weight: 500; color: #666; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+  .part-tab.active { color: #4f46e5; border-bottom-color: #4f46e5; }
+  .part-tab:hover:not(.active) { color: #333; background: #f8f8ff; }
+
+  .workspace { display: flex; height: calc(100vh - 88px); overflow: hidden; }
+  .sidebar { width: 200px; background: #fff; border-right: 1px solid #e0e0ec; overflow-y: auto; flex-shrink: 0; }
+  .sidebar-section { padding: 12px 0; border-bottom: 1px solid #f0f0f8; }
+  .sidebar-label { font-size: 10px; font-weight: 700; color: #9999b3; text-transform: uppercase; letter-spacing: 0.8px; padding: 0 14px 6px; }
+  .sidebar-item { padding: 7px 14px; font-size: 12px; color: #555; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+  .sidebar-item:hover { background: #f4f4ff; color: #4f46e5; }
+  .sidebar-item.active { background: #ededff; color: #4f46e5; font-weight: 600; border-right: 2px solid #4f46e5; }
+  .sidebar-item .dot { width: 6px; height: 6px; border-radius: 50%; background: #ccc; flex-shrink: 0; }
+  .sidebar-item.active .dot { background: #4f46e5; }
+  .sidebar-item .dot-done { background: #22c55e; }
+
+  .main { flex: 1; overflow-y: auto; padding: 20px; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* Cards */
+  .card { background: #fff; border: 1px solid #e4e4f0; border-radius: 8px; margin-bottom: 14px; overflow: hidden; }
+  .card-header { padding: 11px 16px; border-bottom: 1px solid #f0f0f8; display: flex; align-items: center; justify-content: space-between; }
+  .card-title { font-size: 13px; font-weight: 600; color: #1a1a2e; }
+  .card-subtitle { font-size: 11px; color: #888; margin-top: 2px; }
+  .card-body { padding: 16px; }
+
+  /* Methodology strip */
+  .method-strip { background: linear-gradient(135deg, #1a1a2e 0%, #2d2d5e 100%); color: #fff; border-radius: 6px; padding: 10px 16px; margin-bottom: 14px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .strip-item { display: flex; flex-direction: column; gap: 2px; }
+  .s-label { font-size: 9px; color: #7777aa; text-transform: uppercase; letter-spacing: 0.7px; }
+  .s-value { font-size: 12px; font-weight: 700; color: #e8b86d; }
+  .strip-sep { color: #3a3a6e; font-size: 16px; font-weight: 300; }
+  .strip-locked { margin-left: auto; display: flex; align-items: center; gap: 5px; background: rgba(255,255,255,0.07); border: 1px solid #3a3a5e; border-radius: 4px; padding: 4px 10px; font-size: 11px; color: #7777bb; }
+
+  /* Stat tiles */
+  .stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+  .stat-tile { background: #fff; border: 1px solid #e4e4f0; border-radius: 7px; padding: 13px 14px; }
+  .stat-label { font-size: 10px; color: #888; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 5px; }
+  .stat-value { font-size: 22px; font-weight: 800; color: #1a1a2e; }
+  .stat-sub { font-size: 11px; color: #888; margin-top: 3px; }
+  .stat-tile.green { border-color: #bbf7d0; background: #f0fdf4; }
+  .stat-tile.green .stat-value { color: #15803d; }
+  .stat-tile.amber { border-color: #fde68a; background: #fffbeb; }
+  .stat-tile.amber .stat-value { color: #b45309; }
+  .stat-tile.red { border-color: #fecaca; background: #fef2f2; }
+  .stat-tile.red .stat-value { color: #dc2626; }
+
+  /* Materiality warning */
+  .warning-banner { background: #fffbeb; border: 1px solid #f59e0b; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; display: flex; gap: 10px; align-items: flex-start; }
+  .warning-banner .w-icon { font-size: 16px; flex-shrink: 0; }
+  .warning-banner .w-text { font-size: 12px; color: #78350f; line-height: 1.5; }
+  .warning-banner .w-text strong { font-weight: 700; }
+
+  /* Section header */
+  .section-hdr { font-size: 10px; font-weight: 700; color: #6666bb; text-transform: uppercase; letter-spacing: 0.7px; margin: 14px 0 10px; padding-bottom: 5px; border-bottom: 1px solid #eaeaf8; }
+
+  /* Migration matrix */
+  .matrix-wrap { overflow-x: auto; margin-bottom: 4px; }
+  .matrix-table { border-collapse: collapse; font-size: 11px; min-width: 460px; }
+  .matrix-table th { background: #f4f4ff; font-weight: 700; color: #555; padding: 7px 10px; text-align: center; border: 1px solid #e0e0f0; }
+  .matrix-table th.row-hdr { text-align: left; padding-left: 12px; }
+  .matrix-table td { padding: 7px 10px; border: 1px solid #f0f0f8; text-align: center; color: #333; }
+  .matrix-cell { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+  .mc-count { font-weight: 700; font-size: 12px; color: #1a1a2e; }
+  .mc-pct { font-size: 10px; color: #888; }
+  .cell-diag { background: #f0fdf4; }
+  .cell-ki-worse { background: #fef2f2; }
+  .cell-ki-better { background: #eff6ff; }
+  .cell-hot { border: 2px solid #f59e0b !important; }
+  .matrix-legend { display: flex; gap: 14px; font-size: 10px; color: #666; margin-top: 8px; flex-wrap: wrap; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 4px; }
+
+  /* Pattern analysis */
+  .pattern-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .pattern-card { border: 1px solid #e4e4f0; border-radius: 6px; padding: 12px; }
+  .pattern-title { font-size: 11px; font-weight: 700; color: #555; margin-bottom: 8px; }
+  .pattern-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid #f8f8ff; }
+  .pattern-row:last-child { border-bottom: none; }
+  .pattern-label { flex: 1; font-size: 11px; color: #333; }
+  .pattern-bar-wrap { width: 80px; background: #f0f0f8; border-radius: 3px; height: 6px; }
+  .pattern-bar { height: 6px; border-radius: 3px; background: #4f46e5; }
+  .pattern-bar.flagged { background: #f59e0b; }
+  .pattern-val { font-size: 11px; font-weight: 700; color: #333; width: 32px; text-align: right; }
+  .flag-badge { font-size: 9px; background: #fef3c7; color: #b45309; border-radius: 3px; padding: 1px 5px; font-weight: 700; }
+
+  /* Dispatch section */
+  .dispatch-card { background: #f8f8ff; border: 1px solid #ddddf0; border-radius: 6px; padding: 14px 16px; margin-bottom: 14px; }
+  .dispatch-title { font-size: 12px; font-weight: 700; color: #1a1a2e; margin-bottom: 6px; display: flex; align-items: center; gap: 8px; }
+  .dispatch-desc { font-size: 11px; color: #666; line-height: 1.55; margin-bottom: 12px; }
+  .dispatch-options { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .dispatch-option { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #555; }
+  .dispatch-option input[type="checkbox"] { accent-color: #4f46e5; }
+  .btn { padding: 7px 16px; border-radius: 5px; font-size: 12px; font-weight: 600; cursor: pointer; border: none; transition: all 0.12s; }
+  .btn-primary { background: #4f46e5; color: #fff; }
+  .btn-primary:hover { background: #4338ca; }
+  .btn-sec { background: #f4f4ff; color: #4f46e5; border: 1px solid #c8c8ff; }
+  .btn-sec:hover { background: #ededff; }
+  .btn-ghost { background: transparent; color: #999; border: 1px solid #e0e0e0; }
+  .btn-orange { background: #f59e0b; color: #fff; }
+  .btn-orange:hover { background: #d97706; }
+  .btn-sm { padding: 5px 12px; font-size: 11px; }
+  .dispatch-sent { display: none; align-items: center; gap: 6px; font-size: 11px; color: #15803d; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 4px; padding: 5px 10px; }
+
+  /* Sign-off */
+  .signoff-card { background: #fff; border: 2px solid #e0e0f0; border-radius: 8px; padding: 16px; margin-bottom: 14px; }
+  .signoff-card.complete { border-color: #22c55e; }
+  .signoff-title { font-size: 13px; font-weight: 700; color: #1a1a2e; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .signoff-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .signoff-opt { border: 1.5px solid #ddd; border-radius: 6px; padding: 12px 14px; cursor: pointer; transition: all 0.12s; }
+  .signoff-opt:hover { border-color: #9999e8; background: #f8f8ff; }
+  .signoff-opt.sel { border-color: #4f46e5; background: #ededff; }
+  .signoff-opt.sel-orig { border-color: #10b981; background: #f0fdf4; }
+  .so-title { font-size: 12px; font-weight: 700; color: #333; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+  .signoff-opt.sel .so-title { color: #4f46e5; }
+  .signoff-opt.sel-orig .so-title { color: #059669; }
+  .so-desc { font-size: 11px; color: #777; line-height: 1.4; }
+  .so-radio { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #ccc; flex-shrink: 0; }
+  .signoff-opt.sel .so-radio { border-color: #4f46e5; background: #4f46e5; box-shadow: inset 0 0 0 2px #fff; }
+  .signoff-opt.sel-orig .so-radio { border-color: #10b981; background: #10b981; box-shadow: inset 0 0 0 2px #fff; }
+  .comment-label { font-size: 11px; font-weight: 600; color: #555; margin-bottom: 5px; }
+  .comment-area { width: 100%; border: 1px solid #ddd; border-radius: 5px; padding: 9px 11px; font-size: 12px; color: #333; resize: vertical; min-height: 70px; font-family: inherit; line-height: 1.5; }
+  .comment-area:focus { outline: none; border-color: #4f46e5; box-shadow: 0 0 0 2px rgba(79,70,229,0.1); }
+  .char-count { font-size: 10px; color: #aaa; text-align: right; margin-top: 3px; }
+  .char-count.ok { color: #15803d; }
+  .deal-note-note { background: #f0f4ff; border-left: 3px solid #818cf8; padding: 8px 12px; font-size: 11px; color: #3730a3; border-radius: 0 4px 4px 0; margin-top: 12px; line-height: 1.5; }
+  .signoff-complete { display: none; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 10px 14px; align-items: center; gap: 10px; font-size: 12px; color: #15803d; }
+
+  /* Action bar */
+  .action-bar { background: #fff; border-top: 1px solid #e0e0ec; padding: 10px 20px; display: flex; align-items: center; gap: 10px; position: sticky; bottom: 0; }
+  .action-note { font-size: 11px; color: #aaa; margin-left: auto; }
+
+  /* Placeholder */
+  .placeholder { text-align: center; padding: 60px 20px; color: #aaa; }
+  .placeholder .ph-icon { font-size: 40px; margin-bottom: 12px; }
+  .placeholder h3 { font-size: 16px; color: #666; margin-bottom: 6px; }
+  .placeholder p { font-size: 12px; line-height: 1.6; max-width: 400px; margin: 0 auto; }
+
+  /* Tags */
+  .tag { display: inline-block; padding: 2px 7px; border-radius: 3px; font-size: 10px; font-weight: 700; }
+  .tag-c { background: #fee2e2; color: #b91c1c; }
+  .tag-l { background: #d1fae5; color: #065f46; }
+  .tag-n { background: #f3f4f6; color: #374151; }
+  .tag-a { background: #fef3c7; color: #92400e; }
+
+  /* Modifier card */
+  .mod-card { border: 1px solid #e8e8e8; border-radius: 6px; padding: 12px 13px; background: #fafafa; }
+  .mod-card.on { border-color: #d4a000; background: #fffbf0; }
+  .mod-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .mod-name { font-size: 11px; font-weight: 700; color: #888; }
+  .mod-card.on .mod-name { color: #7a5000; }
+  .toggle-wrap { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .toggle-track { width: 30px; height: 16px; border-radius: 8px; background: #ddd; position: relative; transition: background 0.15s; }
+  .toggle-track.on { background: #e8b86d; }
+  .toggle-thumb { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.2); transition: left 0.15s; }
+  .toggle-track.on .toggle-thumb { left: 16px; }
+  .toggle-label { font-size: 10px; color: #aaa; font-weight: 600; }
+  .toggle-track.on + .toggle-label { color: #b07800; }
+  .mod-input-row { display: flex; align-items: center; gap: 7px; }
+  .mod-input { width: 80px; border: 1px solid #ddd; border-radius: 4px; padding: 5px 8px; font-size: 12px; color: #333; background: #fff; }
+  .mod-unit { font-size: 11px; color: #888; }
+  .mod-desc { font-size: 11px; color: #999; margin-top: 6px; line-height: 1.45; }
+  .sub-mode-row { display: flex; gap: 6px; margin-bottom: 8px; }
+  .sub-mode-btn { flex: 1; padding: 5px 8px; border-radius: 4px; border: 1px solid #ddd; background: #fff; font-size: 11px; font-weight: 600; color: #888; cursor: pointer; text-align: center; }
+  .sub-mode-btn.active { border-color: #e8b86d; background: #fff8ec; color: #7a5000; }
+
+  /* Config options */
+  .config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+  .config-dim { background: #f8f8ff; border: 1px solid #e0e0f0; border-radius: 6px; padding: 13px; }
+  .dim-title { font-size: 10px; font-weight: 700; color: #4f46e5; text-transform: uppercase; letter-spacing: 0.7px; margin-bottom: 10px; display: flex; align-items: center; gap: 7px; }
+  .dim-badge { background: #4f46e5; color: #fff; border-radius: 3px; padding: 1px 6px; font-size: 9px; font-weight: 800; }
+  .config-opt { border: 1px solid #e0e0ee; border-radius: 5px; padding: 9px 11px; margin-bottom: 7px; cursor: pointer; background: #fff; }
+  .config-opt:last-child { margin-bottom: 0; }
+  .config-opt.sel { border-color: #4f46e5; background: #eeeeff; }
+  .opt-row { display: flex; align-items: center; gap: 8px; }
+  .radio { width: 13px; height: 13px; border-radius: 50%; border: 2px solid #ccc; flex-shrink: 0; }
+  .config-opt.sel .radio { border-color: #4f46e5; background: #4f46e5; box-shadow: inset 0 0 0 2px #fff; }
+  .opt-name { font-size: 12px; font-weight: 600; color: #222; }
+  .config-opt.sel .opt-name { color: #4f46e5; }
+  .opt-desc { font-size: 11px; color: #666; margin-top: 4px; padding-left: 21px; line-height: 1.45; }
+  .annotation { background: #f0f4ff; border-left: 3px solid #818cf8; padding: 9px 13px; font-size: 11px; color: #3730a3; border-radius: 0 5px 5px 0; margin-bottom: 14px; line-height: 1.55; }
+  .examples-trigger { display: flex; align-items: center; gap: 8px; padding: 9px 13px; background: #f4f4ff; border: 1px solid #ddddf0; border-radius: 6px; cursor: pointer; margin-bottom: 14px; user-select: none; }
+  .examples-trigger:hover { background: #ededff; }
+  .trigger-icon { width: 20px; height: 20px; border-radius: 50%; background: #4f46e5; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; flex-shrink: 0; }
+  .trigger-text { flex: 1; font-size: 12px; font-weight: 600; color: #4f46e5; }
+  .trigger-sub { font-size: 11px; color: #888; }
+  .chevron { font-size: 11px; color: #9999cc; transition: transform 0.2s; }
+  .examples-trigger.open .chevron { transform: rotate(180deg); }
+  .examples-drawer { display: none; border: 1px solid #e0e0f0; border-radius: 6px; overflow: hidden; margin-bottom: 14px; }
+  .examples-drawer.open { display: block; }
+  .drawer-inner { padding: 14px 16px; }
+  .drawer-note { font-size: 11px; color: #666; margin-bottom: 12px; background: #f8f8ff; border-radius: 4px; padding: 7px 10px; }
+  table.ex-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  table.ex-table th { background: #f4f4ff; font-weight: 700; color: #555; text-align: left; padding: 7px 10px; border-bottom: 1px solid #e0e0f0; }
+  table.ex-table td { padding: 7px 10px; border-bottom: 1px solid #f4f4f8; color: #333; vertical-align: top; }
+  table.ex-table tr:last-child td { border-bottom: none; }
+  .dpd-pill { display: inline-block; padding: 2px 7px; border-radius: 3px; font-weight: 700; font-size: 11px; }
+  .dpd-red { background: #fee2e2; color: #b91c1c; }
+  .dpd-amber { background: #fef3c7; color: #92400e; }
+  .dpd-blue { background: #e0f2fe; color: #0369a1; }
+  .dq-banner { background: #fff8ec; border: 1px solid #f0d080; border-radius: 6px; padding: 9px 13px; margin-bottom: 14px; display: flex; gap: 9px; align-items: flex-start; font-size: 12px; color: #7a5800; line-height: 1.5; }
+  .modifiers-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="logo">ki catalyst</div>
+  <div class="module-label">Module 2 — Deal Analytics &amp; Structuring</div>
+  <div class="deal-tag">Deal: KF-2024-087 · v3 · Draft</div>
+</div>
+
+<div class="part-tabs">
+  <div class="part-tab active" onclick="switchPart('A',this)">Part A — Analytics</div>
+  <div class="part-tab" onclick="switchPart('B',this)">Part B — Pool Construction</div>
+  <div class="part-tab" onclick="switchPart('C',this)">Part C — Transaction Structuring</div>
+  <div class="part-tab" onclick="switchPart('D',this)">Part D — Deal Note</div>
+  <div class="part-tab" onclick="switchPart('E',this)">Part E — Commercial Gates</div>
+</div>
+
+<div class="workspace">
+  <div class="sidebar" id="sidebar">
+    <div id="sb-A">
+      <div class="sidebar-section">
+        <div class="sidebar-label">Analytics</div>
+        <div class="sidebar-item" onclick="switchView('A','dpd-config',this)"><div class="dot dot-done"></div>DPD Configuration</div>
+        <div class="sidebar-item active" onclick="switchView('A','dpd-xval',this)"><div class="dot"></div>DPD Delta Report</div>
+        <div class="sidebar-item" onclick="switchView('A','tape-summary',this)"><div class="dot"></div>Tape Summary</div>
+        <div class="sidebar-item" onclick="switchView('A','dpd-dist',this)"><div class="dot"></div>DPD Distribution</div>
+        <div class="sidebar-item" onclick="switchView('A','ecl-params',this)"><div class="dot"></div>ECL Parameters</div>
+        <div class="sidebar-item" onclick="switchView('A','ecl-output',this)"><div class="dot"></div>ECL Output</div>
+      </div>
+    </div>
+    <div id="sb-B" style="display:none">
+      <div class="sidebar-section">
+        <div class="sidebar-label">Pool Construction</div>
+        <div class="sidebar-item active"><div class="dot"></div>Filter Builder</div>
+        <div class="sidebar-item"><div class="dot"></div>Inclusion / Exclusion</div>
+        <div class="sidebar-item"><div class="dot"></div>Pool Summary</div>
+        <div class="sidebar-item"><div class="dot"></div>Concentration Checks</div>
+      </div>
+    </div>
+    <div id="sb-C" style="display:none">
+      <div class="sidebar-section">
+        <div class="sidebar-label">Structuring</div>
+        <div class="sidebar-item active"><div class="dot"></div>Tranche Builder</div>
+        <div class="sidebar-item"><div class="dot"></div>Cashflow Waterfall</div>
+        <div class="sidebar-item"><div class="dot"></div>Security Package</div>
+        <div class="sidebar-item"><div class="dot"></div>Sensitivity Analysis</div>
+      </div>
+    </div>
+    <div id="sb-D" style="display:none">
+      <div class="sidebar-section">
+        <div class="sidebar-label">Deal Note</div>
+        <div class="sidebar-item active"><div class="dot"></div>Auto-Generated Note</div>
+        <div class="sidebar-item"><div class="dot"></div>Section Editor</div>
+        <div class="sidebar-item"><div class="dot"></div>Review &amp; Approve</div>
+      </div>
+    </div>
+    <div id="sb-E" style="display:none">
+      <div class="sidebar-section">
+        <div class="sidebar-label">Gates</div>
+        <div class="sidebar-item active"><div class="dot"></div>Commercial Checklist</div>
+        <div class="sidebar-item"><div class="dot"></div>Covenant Tracking</div>
+        <div class="sidebar-item"><div class="dot"></div>Approval Workflow</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="main">
+
+    <!-- ======== DPD CONFIG ======== -->
+    <div id="panel-A-dpd-config" class="panel">
+      <div class="method-strip">
+        <div class="strip-item"><div class="s-label">Allocation</div><div class="s-value" id="s-alloc">None (raw)</div></div>
+        <div class="strip-sep">×</div>
+        <div class="strip-item"><div class="s-label">Anchor Rule</div><div class="s-value" id="s-anchor">Earliest Overdue</div></div>
+        <div class="strip-sep">+</div>
+        <div class="strip-item"><div class="s-label">De-minimis</div><div class="s-value" id="s-deminimis">Off</div></div>
+        <div class="strip-sep">+</div>
+        <div class="strip-item"><div class="s-label">Grace Period</div><div class="s-value" id="s-grace">0 days</div></div>
+        <div class="strip-locked">⚙ Config unlocked · v3 Draft</div>
+      </div>
+      <div class="dq-banner"><span>ℹ️</span><span>All <strong>1,847 loans</strong> have full instalment-level records. ki will compute DPD from first principles. Missing schedule data → auto-fallback to originator-reported DPD.</span></div>
+      <div class="card">
+        <div class="card-header"><div><div class="card-title">DPD Configuration</div><div class="card-subtitle">Select one option per dimension · Modifiers optional</div></div></div>
+        <div class="card-body">
+          <div class="config-grid">
+            <div class="config-dim">
+              <div class="dim-title"><span class="dim-badge">DIM 1</span>Allocation Method</div>
+              <div class="config-opt sel" onclick="selectDim('alloc','None (raw)',this)"><div class="opt-row"><div class="radio"></div><span class="opt-name">None (raw tape)</span></div><div class="opt-desc">Outstanding as recorded by originator. No reallocation.</div></div>
+              <div class="config-opt" onclick="selectDim('alloc','FIFO',this)"><div class="opt-row"><div class="radio"></div><span class="opt-name">FIFO</span></div><div class="opt-desc">Re-allocate payments to oldest instalments first.</div></div>
+              <div class="config-opt" onclick="selectDim('alloc','LIFO',this)"><div class="opt-row"><div class="radio"></div><span class="opt-name">LIFO</span></div><div class="opt-desc">Re-allocate payments to most recent instalments first.</div></div>
+            </div>
+            <div class="config-dim">
+              <div class="dim-title"><span class="dim-badge">DIM 2</span>Anchor Rule</div>
+              <div class="config-opt sel" onclick="selectDim('anchor','Earliest Overdue',this)"><div class="opt-row"><div class="radio"></div><span class="opt-name">Earliest Overdue <span class="tag tag-c">Conservative</span></span></div><div class="opt-desc">DPD = obs_date − min{ due_k | outstanding_k &gt; 0 }.</div></div>
+              <div class="config-opt" onclick="selectDim('anchor','Latest Missed',this)"><div class="opt-row"><div class="radio"></div><span class="opt-name">Latest Missed <span class="tag tag-l">Lenient</span></span></div><div class="opt-desc">DPD = obs_date − max{ due_k | paid_k = 0 }.</div></div>
+            </div>
+          </div>
+          <div class="section-hdr">Optional Modifiers</div>
+          <div class="modifiers-row">
+            <div class="mod-card" id="mc-deminimis"><div class="mod-header"><span class="mod-name">De-minimis Threshold</span><div class="toggle-wrap" onclick="toggleMod('deminimis')"><div class="toggle-track" id="tt-deminimis"><div class="toggle-thumb"></div></div><span class="toggle-label" id="tl-deminimis">Off</span></div></div><div id="dm-body" style="opacity:0.4;pointer-events:none"><div class="sub-mode-row"><div class="sub-mode-btn active" id="dmb-kes" onclick="setDmMode('kes')">KES amount</div><div class="sub-mode-btn" id="dmb-pct" onclick="setDmMode('pct')">% shortfall</div></div><div class="mod-input-row"><input class="mod-input" type="number" id="dm-input" value="500" min="0" oninput="updateStrip()"><span class="mod-unit" id="dm-unit">KES</span></div><div class="mod-desc" id="dm-desc">Instalments with outstanding ≤ threshold treated as fully paid before Anchor Rule.</div></div></div>
+            <div class="mod-card" id="mc-grace"><div class="mod-header"><span class="mod-name">Grace Period</span><div class="toggle-wrap" onclick="toggleMod('grace')"><div class="toggle-track" id="tt-grace"><div class="toggle-thumb"></div></div><span class="toggle-label" id="tl-grace">Off</span></div></div><div id="gp-body" style="opacity:0.4;pointer-events:none"><div class="mod-input-row" style="margin-bottom:6px"><input class="mod-input" type="number" id="gp-input" value="7" min="0" oninput="updateStrip()"><span class="mod-unit">days</span></div><div class="mod-desc">DPD = max(0, obs_date − (anchor_due + grace)). Supports 60–90+ days for bullet structures.</div></div></div>
+          </div>
+          <div class="annotation"><strong>Lender-Reported DPD</strong> is not a config option at deal setup. After the delta report is generated, a side-by-side comparison toggle is available.</div>
+          <div class="examples-trigger" id="ex-trigger" onclick="toggleExamples()"><div class="trigger-icon">?</div><div style="flex:1"><div class="trigger-text">How does each configuration combination compute DPD?</div><div class="trigger-sub">6 combinations · 3 modifier examples · Reference loan</div></div><div class="chevron" id="ex-chevron">▼</div></div>
+          <div class="examples-drawer" id="ex-drawer"><div class="drawer-inner"><div class="drawer-note">Reference loan: obs date 1 Apr 2024 · I1: due 1 Jan, paid KES 0 · I2: due 1 Feb, paid KES 9,700 · I3: due 1 Mar, fully paid. Modifiers off.</div><table class="ex-table"><thead><tr><th>Allocation</th><th>Anchor</th><th>Anchor instalment</th><th>DPD</th></tr></thead><tbody><tr><td>None</td><td>Earliest Overdue</td><td>I1 (1 Jan)</td><td><span class="dpd-pill dpd-red">90 days</span></td></tr><tr><td>None</td><td>Latest Missed</td><td>I1 only (I2 partial)</td><td><span class="dpd-pill dpd-red">90 days</span></td></tr><tr><td>FIFO</td><td>Earliest Overdue</td><td>I2 (1 Feb)</td><td><span class="dpd-pill dpd-amber">59 days</span></td></tr><tr><td>FIFO</td><td>Latest Missed</td><td>None (all cleared)</td><td><span class="dpd-pill dpd-blue">0 days</span></td></tr><tr><td>LIFO</td><td>Earliest Overdue</td><td>I1 (1 Jan)</td><td><span class="dpd-pill dpd-red">90 days</span></td></tr><tr><td>LIFO</td><td>Latest Missed</td><td>I1 (paid = 0)</td><td><span class="dpd-pill dpd-red">90 days</span></td></tr></tbody></table></div></div>
+        </div>
+      </div>
+      <div class="action-bar"><button class="btn btn-primary" onclick="switchView('A','dpd-xval', document.querySelector('#sb-A .sidebar-item:nth-child(2))'))">Save Config &amp; View Delta Report →</button><button class="btn btn-sec">Run DPD Preview</button><button class="btn btn-ghost">Reset</button><div class="action-note">Config unlocked · v3 Draft</div></div>
+    </div>
+
+    <!-- ======== DPD DELTA REPORT ======== -->
+    <div id="panel-A-dpd-xval" class="panel active">
+
+      <div class="method-strip">
+        <div class="strip-item"><div class="s-label">ki Config</div><div class="s-value">None × Earliest Overdue</div></div>
+        <div class="strip-sep">vs</div>
+        <div class="strip-item"><div class="s-label">Compared Against</div><div class="s-value">Originator-Reported DPD</div></div>
+        <div class="strip-sep">·</div>
+        <div class="strip-item"><div class="s-label">Pool</div><div class="s-value">1,847 loans · KES 2.4B</div></div>
+        <div class="strip-locked">⚡ Delta computed 14 Apr 2026</div>
+      </div>
+
+      <!-- Materiality warning -->
+      <div class="warning-banner">
+        <div class="w-icon">⚠️</div>
+        <div class="w-text"><strong>Materiality flag:</strong> 14.2% of loans show a bucket-shift of ≥ 2 buckets (threshold: 10%). Review divergence patterns below before signing off on methodology. Alignment rate is 61% — below the 70% threshold.</div>
+      </div>
+
+      <!-- Summary stats -->
+      <div class="stat-row">
+        <div class="stat-tile green">
+          <div class="stat-label">Aligned loans</div>
+          <div class="stat-value">61%</div>
+          <div class="stat-sub">1,127 of 1,812 loans</div>
+        </div>
+        <div class="stat-tile red">
+          <div class="stat-label">ki more conservative</div>
+          <div class="stat-value">31%</div>
+          <div class="stat-sub">561 loans — ki DPD higher</div>
+        </div>
+        <div class="stat-tile amber">
+          <div class="stat-label">ki more lenient</div>
+          <div class="stat-value">8%</div>
+          <div class="stat-sub">124 loans — ki DPD lower</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Mean abs. divergence</div>
+          <div class="stat-value">18d</div>
+          <div class="stat-sub">35 fallback loans excluded</div>
+        </div>
+      </div>
+
+      <!-- Bucket shift breakdown -->
+      <div class="card">
+        <div class="card-header">
+          <div><div class="card-title">Bucket-Shift Distribution</div><div class="card-subtitle">How many buckets did ki DPD move vs originator-reported?</div></div>
+        </div>
+        <div class="card-body">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px">
+            <div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:5px;padding:8px 14px;text-align:center;min-width:80px"><div style="font-size:18px;font-weight:800;color:#b91c1c">261</div><div style="font-size:10px;color:#b91c1c;font-weight:600">+2 buckets</div><div style="font-size:10px;color:#999">14.2%</div></div>
+            <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:5px;padding:8px 14px;text-align:center;min-width:80px"><div style="font-size:18px;font-weight:800;color:#dc2626">300</div><div style="font-size:10px;color:#dc2626;font-weight:600">+1 bucket</div><div style="font-size:10px;color:#999">16.6%</div></div>
+            <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:5px;padding:8px 14px;text-align:center;min-width:80px;flex:1"><div style="font-size:22px;font-weight:800;color:#15803d">1,127</div><div style="font-size:10px;color:#15803d;font-weight:600">No change</div><div style="font-size:10px;color:#999">62.2%</div></div>
+            <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:5px;padding:8px 14px;text-align:center;min-width:80px"><div style="font-size:18px;font-weight:800;color:#1d4ed8">98</div><div style="font-size:10px;color:#1d4ed8;font-weight:600">−1 bucket</div><div style="font-size:10px;color:#999">5.4%</div></div>
+            <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:5px;padding:8px 14px;text-align:center;min-width:80px"><div style="font-size:18px;font-weight:800;color:#1e40af">26</div><div style="font-size:10px;color:#1e40af;font-weight:600">−2 buckets</div><div style="font-size:10px;color:#999">1.4%</div></div>
+          </div>
+
+          <div class="section-hdr">Bucket Migration Matrix (Originator → ki)</div>
+          <div class="matrix-wrap">
+            <table class="matrix-table">
+              <thead>
+                <tr>
+                  <th class="row-hdr" style="min-width:110px">Orig ↓ / ki →</th>
+                  <th>Current<br><small style="color:#888;font-weight:400">(DPD=0)</small></th>
+                  <th>1–30d</th>
+                  <th>31–60d</th>
+                  <th>61–90d</th>
+                  <th>90+ d</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="font-weight:600;background:#f8f8ff">Current (0)</td>
+                  <td class="cell-diag"><div class="matrix-cell"><span class="mc-count">498</span><span class="mc-pct">27.5%</span></div></td>
+                  <td class="cell-ki-worse cell-hot"><div class="matrix-cell"><span class="mc-count">187</span><span class="mc-pct">10.3%</span></div></td>
+                  <td class="cell-ki-worse"><div class="matrix-cell"><span class="mc-count">44</span><span class="mc-pct">2.4%</span></div></td>
+                  <td class="cell-ki-worse"><div class="matrix-cell"><span class="mc-count">12</span><span class="mc-pct">0.7%</span></div></td>
+                  <td class="cell-ki-worse"><div class="matrix-cell"><span class="mc-count">3</span><span class="mc-pct">0.2%</span></div></td>
+                </tr>
+                <tr>
+                  <td style="font-weight:600;background:#f8f8ff">1–30d</td>
+                  <td class="cell-ki-better"><div class="matrix-cell"><span class="mc-count">41</span><span class="mc-pct">2.3%</span></div></td>
+                  <td class="cell-diag"><div class="matrix-cell"><span class="mc-count">329</span><span class="mc-pct">18.2%</span></div></td>
+                  <td class="cell-ki-worse"><div class="matrix-cell"><span class="mc-count">98</span><span class="mc-pct">5.4%</span></div></td>
+                  <td class="cell-ki-worse"><div class="matrix-cell"><span class="mc-count">22</span><span class="mc-pct">1.2%</span></div></td>
+                  <td class="cell-ki-worse"><div class="matrix-cell"><span class="mc-count">7</span><span class="mc-pct">0.4%</span></div></td>
+                </tr>
+                <tr>
+                  <td style="font-weight:600;background:#f8f8ff">31–60d</td>
+                  <td class="cell-ki-better"><div class="matrix-cell"><span class="mc-count">12</span><span class="mc-pct">0.7%</span></div></td>
+                  <td class="cell-ki-better"><div class="matrix-cell"><span class="mc-count">31</span><span class="mc-pct">1.7%</span></div></td>
+                  <td class="cell-diag"><div class="matrix-cell"><span class="mc-count">148</span><span class="mc-pct">8.2%</span></div></td>
+                  <td class="cell-ki-worse"><div class="matrix-cell"><span class="mc-count">44</span><span class="mc-pct">2.4%</span></div></td>
+                  <td class="cell-ki-worse"><div class="matrix-cell"><span class="mc-count">18</span><span class="mc-pct">1.0%</span></div></td>
+                </tr>
+                <tr>
+                  <td style="font-weight:600;background:#f8f8ff">61–90d</td>
+                  <td class="cell-ki-better"><div class="matrix-cell"><span class="mc-count">5</span><span class="mc-pct">0.3%</span></div></td>
+                  <td class="cell-ki-better"><div class="matrix-cell"><span class="mc-count">14</span><span class="mc-pct">0.8%</span></div></td>
+                  <td class="cell-ki-better"><div class="matrix-cell"><span class="mc-count">22</span><span class="mc-pct">1.2%</span></div></td>
+                  <td class="cell-diag"><div class="matrix-cell"><span class="mc-count">91</span><span class="mc-pct">5.0%</span></div></td>
+                  <td class="cell-ki-worse"><div class="matrix-cell"><span class="mc-count">29</span><span class="mc-pct">1.6%</span></div></td>
+                </tr>
+                <tr>
+                  <td style="font-weight:600;background:#f8f8ff">90+ d</td>
+                  <td class="cell-ki-better"><div class="matrix-cell"><span class="mc-count">3</span><span class="mc-pct">0.2%</span></div></td>
+                  <td class="cell-ki-better"><div class="matrix-cell"><span class="mc-count">8</span><span class="mc-pct">0.4%</span></div></td>
+                  <td class="cell-ki-better"><div class="matrix-cell"><span class="mc-count">11</span><span class="mc-pct">0.6%</span></div></td>
+                  <td class="cell-ki-better"><div class="matrix-cell"><span class="mc-count">19</span><span class="mc-pct">1.0%</span></div></td>
+                  <td class="cell-diag"><div class="matrix-cell"><span class="mc-count">61</span><span class="mc-pct">3.4%</span></div></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="matrix-legend">
+            <span><span class="legend-dot" style="background:#f0fdf4;border:1px solid #bbf7d0"></span>Aligned (diagonal)</span>
+            <span><span class="legend-dot" style="background:#fef2f2;border:1px solid #fecaca"></span>ki more conservative</span>
+            <span><span class="legend-dot" style="background:#eff6ff;border:1px solid #bfdbfe"></span>ki more lenient</span>
+            <span><span class="legend-dot" style="background:#fff;border:2px solid #f59e0b"></span>Cell &gt;5% of pool (flagged)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pattern analysis -->
+      <div class="card">
+        <div class="card-header"><div><div class="card-title">Divergence Patterns</div><div class="card-subtitle">Segments where mean |Δ| exceeds 1.5× pool average (18 days). Click any flagged segment to drill in.</div></div></div>
+        <div class="card-body">
+          <div class="pattern-grid">
+            <div class="pattern-card">
+              <div class="pattern-title">By Geography</div>
+              <div class="pattern-row"><span class="pattern-label">Western Kenya <span class="flag-badge">FLAGGED</span></span><div class="pattern-bar-wrap"><div class="pattern-bar flagged" style="width:90%"></div></div><span class="pattern-val" style="color:#b45309">34d</span></div>
+              <div class="pattern-row"><span class="pattern-label">Nairobi</span><div class="pattern-bar-wrap"><div class="pattern-bar" style="width:55%"></div></div><span class="pattern-val">21d</span></div>
+              <div class="pattern-row"><span class="pattern-label">Coast</span><div class="pattern-bar-wrap"><div class="pattern-bar" style="width:44%"></div></div><span class="pattern-val">17d</span></div>
+              <div class="pattern-row"><span class="pattern-label">Rift Valley</span><div class="pattern-bar-wrap"><div class="pattern-bar" style="width:32%"></div></div><span class="pattern-val">12d</span></div>
+            </div>
+            <div class="pattern-card">
+              <div class="pattern-title">By Product Type</div>
+              <div class="pattern-row"><span class="pattern-label">Agricultural <span class="flag-badge">FLAGGED</span></span><div class="pattern-bar-wrap"><div class="pattern-bar flagged" style="width:95%"></div></div><span class="pattern-val" style="color:#b45309">36d</span></div>
+              <div class="pattern-row"><span class="pattern-label">MSME</span><div class="pattern-bar-wrap"><div class="pattern-bar" style="width:48%"></div></div><span class="pattern-val">18d</span></div>
+              <div class="pattern-row"><span class="pattern-label">Consumer</span><div class="pattern-bar-wrap"><div class="pattern-bar" style="width:30%"></div></div><span class="pattern-val">11d</span></div>
+            </div>
+            <div class="pattern-card">
+              <div class="pattern-title">By Originator DPD Bucket</div>
+              <div class="pattern-row"><span class="pattern-label">Current (orig 0) <span class="flag-badge">FLAGGED</span></span><div class="pattern-bar-wrap"><div class="pattern-bar flagged" style="width:85%"></div></div><span class="pattern-val" style="color:#b45309">32d</span></div>
+              <div class="pattern-row"><span class="pattern-label">1–30d (orig)</span><div class="pattern-bar-wrap"><div class="pattern-bar" style="width:52%"></div></div><span class="pattern-val">20d</span></div>
+              <div class="pattern-row"><span class="pattern-label">90+ d (orig)</span><div class="pattern-bar-wrap"><div class="pattern-bar" style="width:20%"></div></div><span class="pattern-val">8d</span></div>
+            </div>
+            <div class="pattern-card">
+              <div class="pattern-title">By Origination Cohort</div>
+              <div class="pattern-row"><span class="pattern-label">2021–2022 <span class="flag-badge">FLAGGED</span></span><div class="pattern-bar-wrap"><div class="pattern-bar flagged" style="width:80%"></div></div><span class="pattern-val" style="color:#b45309">30d</span></div>
+              <div class="pattern-row"><span class="pattern-label">2023</span><div class="pattern-bar-wrap"><div class="pattern-bar" style="width:50%"></div></div><span class="pattern-val">19d</span></div>
+              <div class="pattern-row"><span class="pattern-label">2024</span><div class="pattern-bar-wrap"><div class="pattern-bar" style="width:28%"></div></div><span class="pattern-val">11d</span></div>
+            </div>
+          </div>
+          <div style="margin-top:10px;font-size:11px;color:#888;font-style:italic">Pool mean |Δ| = 18 days · Flag threshold = 1.5× = 27 days · 4 segments flagged</div>
+        </div>
+      </div>
+
+      <!-- Originator dispatch -->
+      <div class="dispatch-card">
+        <div class="dispatch-title">📤 Send Delta Report to Originator <span class="tag tag-n" style="font-size:10px">Optional</span></div>
+        <div class="dispatch-desc">Share a structured divergence summary with the originator for explanation or confirmation. Includes pool-level stats, migration table, and flagged patterns. The originator can respond via a comment on the shared view.</div>
+        <div class="dispatch-options">
+          <label class="dispatch-option"><input type="checkbox" checked> Pool-level summary</label>
+          <label class="dispatch-option"><input type="checkbox" checked> Migration matrix</label>
+          <label class="dispatch-option"><input type="checkbox" checked> Flagged patterns</label>
+          <label class="dispatch-option"><input type="checkbox" id="chk-loans"> Loan-level list (|BΔ| ≥ 2, 261 loans)</label>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;margin-top:12px">
+          <button class="btn btn-orange btn-sm" onclick="sendDispatch()">Send to Originator</button>
+          <div class="dispatch-sent" id="dispatch-sent">✓ Sent to originator · 14 Apr 2026 09:42 · Awaiting response</div>
+        </div>
+      </div>
+
+      <!-- Methodology sign-off -->
+      <div class="signoff-card" id="signoff-card">
+        <div class="signoff-title">
+          <span id="signoff-icon">📋</span> Methodology Sign-Off
+          <span style="font-size:11px;font-weight:400;color:#888;margin-left:4px">Required before ECL computation</span>
+        </div>
+        <div class="signoff-options">
+          <div class="signoff-opt" id="so-ki" onclick="selectSignoff('ki')">
+            <div class="so-title"><div class="so-radio"></div>Use ki-computed DPD</div>
+            <div class="so-desc">Apply the active ki configuration (None × Earliest Overdue) as the deal's DPD methodology. ki DPD values flow into ECL computation.</div>
+          </div>
+          <div class="signoff-opt" id="so-orig" onclick="selectSignoff('orig')">
+            <div class="so-title"><div class="so-radio"></div>Use originator-reported DPD</div>
+            <div class="so-desc">Pass through the raw originator DPD field without ki derivation. Originator's methodology governs for this deal version.</div>
+          </div>
+        </div>
+        <div class="comment-label">Rationale <span style="color:#888;font-weight:400">(required — min. 20 characters)</span></div>
+        <textarea class="comment-area" id="rationale-input" placeholder="Explain why you are selecting this methodology. This note will appear verbatim in the Deal Note under the DPD Methodology section…" oninput="updateCharCount()"></textarea>
+        <div class="char-count" id="char-count">0 / 20 min</div>
+        <div class="deal-note-note">📄 <strong>Deal Note carryforward:</strong> Your selection and rationale will appear verbatim in the auto-generated Deal Note (Section: DPD Methodology). It will include your name, sign-off date, and whether an originator dispatch was sent.</div>
+        <div style="display:flex;align-items:center;gap:10px;margin-top:14px">
+          <button class="btn btn-primary" id="signoff-btn" onclick="saveSignoff()" disabled>Save Sign-Off</button>
+          <div style="font-size:11px;color:#aaa" id="signoff-status">Select methodology + enter rationale to enable</div>
+        </div>
+        <div class="signoff-complete" id="signoff-complete">✓ Sign-off saved · ki-computed DPD · karthik.velu · 14 Apr 2026 · <span style="text-decoration:underline;cursor:pointer" onclick="editSignoff()">Edit</span></div>
+      </div>
+
+      <div class="action-bar">
+        <button class="btn btn-ghost btn-sm" onclick="switchView('A','dpd-config', document.querySelector('#sb-A .sidebar-item:nth-child(1))'))">← Back to DPD Config</button>
+        <button class="btn btn-primary" id="proceed-btn" onclick="switchView('A','tape-summary',null)" disabled>Proceed to Tape Summary →</button>
+        <div class="action-note" id="proceed-note">Complete sign-off to proceed</div>
+      </div>
+    </div>
+
+    <!-- Other Part A views -->
+    <div id="panel-A-tape-summary" class="panel"><div class="placeholder"><div class="ph-icon">📋</div><h3>Tape Summary (M2-A3)</h3><p>Field-mapping validation, data completeness report, and instalment schedule coverage statistics.</p></div></div>
+    <div id="panel-A-dpd-dist" class="panel"><div class="placeholder"><div class="ph-icon">📈</div><h3>DPD Distribution (M2-A4)</h3><p>Bucket distribution under active methodology. Vintage curves. Originator vs. ki comparison.</p></div></div>
+    <div id="panel-A-ecl-params" class="panel"><div class="placeholder"><div class="ph-icon">⚙️</div><h3>ECL Parameters (M2-A5)</h3><p>Configure PD, LGD, and EAD models. All parameters empirically calibrated from originator data.</p></div></div>
+    <div id="panel-A-ecl-output" class="panel"><div class="placeholder"><div class="ph-icon">💰</div><h3>ECL Output (M2-A6)</h3><p>Loan-level ECL, pool aggregate, confidence intervals. Slow-tier — triggered explicitly.</p></div></div>
+    <div id="panel-B" class="panel"><div class="placeholder"><div class="ph-icon">🏗️</div><h3>Part B — Pool Construction (RI-36)</h3><p>Filter builder, include/exclude rules, pool summary, concentration checks.</p></div></div>
+    <div id="panel-C" class="panel"><div class="placeholder"><div class="ph-icon">🏛️</div><h3>Part C — Transaction Structuring (RI-37)</h3><p>Tranche builder, cashflow waterfall, security package, sensitivity analysis.</p></div></div>
+    <div id="panel-D" class="panel"><div class="placeholder"><div class="ph-icon">📄</div><h3>Part D — Deal Note</h3><p>AI-generated deal note with DPD methodology sign-off, pool analysis, and structuring rationale.</p></div></div>
+    <div id="panel-E" class="panel"><div class="placeholder"><div class="ph-icon">✅</div><h3>Part E — Commercial Gates</h3><p>Mandatory pre-approval checklist, covenant compliance, RBAC approval chain.</p></div></div>
+
+  </div>
+</div>
+
+<script>
+  var dmMode = 'kes';
+  var modStates = { deminimis: false, grace: false };
+  var signoffSelection = null;
+  var signoffDone = false;
+
+  function switchPart(p, el) {
+    document.querySelectorAll('.part-tab').forEach(t => t.classList.remove('active'));
+    el.classList.add('active');
+    ['A','B','C','D','E'].forEach(x => {
+      var sb = document.getElementById('sb-' + x);
+      if (sb) sb.style.display = x === p ? '' : 'none';
+    });
+    document.querySelectorAll('.panel').forEach(pn => pn.classList.remove('active'));
+    var id = p === 'A' ? 'panel-A-dpd-xval' : 'panel-' + p;
+    var panel = document.getElementById(id);
+    if (panel) panel.classList.add('active');
+    var sb = document.getElementById('sb-' + p);
+    if (sb) { sb.querySelectorAll('.sidebar-item').forEach((si,i) => si.classList.toggle('active', i===0)); }
+  }
+
+  function switchView(p, v, el) {
+    var sb = document.getElementById('sb-' + p);
+    if (sb) sb.querySelectorAll('.sidebar-item').forEach(si => si.classList.remove('active'));
+    if (el) el.classList.add('active');
+    else {
+      var sb2 = document.getElementById('sb-' + p);
+      if (sb2) { var items = sb2.querySelectorAll('.sidebar-item'); items.forEach(si => { if (si.textContent.toLowerCase().includes(v.replace('-',' '))) si.classList.add('active'); }); }
+    }
+    document.querySelectorAll('.panel').forEach(pn => pn.classList.remove('active'));
+    var panel = document.getElementById('panel-' + p + '-' + v) || document.getElementById('panel-' + p);
+    if (panel) panel.classList.add('active');
+  }
+
+  function selectDim(dim, val, el) {
+    el.closest('.config-dim').querySelectorAll('.config-opt').forEach(o => o.classList.remove('sel'));
+    el.classList.add('sel');
+    if (dim === 'alloc') document.getElementById('s-alloc').textContent = val;
+    if (dim === 'anchor') document.getElementById('s-anchor').textContent = val;
+  }
+
+  function toggleMod(m) {
+    modStates[m] = !modStates[m];
+    var on = modStates[m];
+    var tt = document.getElementById('tt-' + m);
+    var tl = document.getElementById('tl-' + m);
+    var card = document.getElementById('mc-' + m);
+    var body = document.getElementById(m === 'deminimis' ? 'dm-body' : 'gp-body');
+    tt.classList.toggle('on', on);
+    tl.textContent = on ? 'On' : 'Off';
+    card.classList.toggle('on', on);
+    body.style.opacity = on ? '1' : '0.4';
+    body.style.pointerEvents = on ? '' : 'none';
+    updateStrip();
+  }
+
+  function setDmMode(mode) {
+    dmMode = mode;
+    document.getElementById('dmb-kes').classList.toggle('active', mode === 'kes');
+    document.getElementById('dmb-pct').classList.toggle('active', mode === 'pct');
+    document.getElementById('dm-unit').textContent = mode === 'kes' ? 'KES' : '%';
+    document.getElementById('dm-input').value = mode === 'kes' ? 500 : 20;
+    document.getElementById('dm-desc').textContent = mode === 'kes'
+      ? 'Instalments with outstanding ≤ threshold treated as fully paid before Anchor Rule.'
+      : 'Instalment treated as paid if amount_paid ≥ scheduled × (1 − shortfall%).';
+    updateStrip();
+  }
+
+  function updateStrip() {
+    if (modStates.deminimis) {
+      var v = document.getElementById('dm-input').value;
+      document.getElementById('s-deminimis').textContent = dmMode === 'kes' ? 'KES ' + parseInt(v||0).toLocaleString() : v + '% shortfall';
+    } else { document.getElementById('s-deminimis').textContent = 'Off'; }
+    if (modStates.grace) {
+      var g = document.getElementById('gp-input').value;
+      document.getElementById('s-grace').textContent = (g||0) + ' days';
+    } else { document.getElementById('s-grace').textContent = '0 days'; }
+  }
+
+  function toggleExamples() {
+    var trigger = document.getElementById('ex-trigger');
+    var drawer = document.getElementById('ex-drawer');
+    var chevron = document.getElementById('ex-chevron');
+    var open = drawer.classList.toggle('open');
+    trigger.classList.toggle('open', open);
+    chevron.textContent = open ? '▲' : '▼';
+  }
+
+  function sendDispatch() {
+    document.getElementById('dispatch-sent').style.display = 'flex';
+    event.target.style.display = 'none';
+  }
+
+  function selectSignoff(sel) {
+    signoffSelection = sel;
+    document.getElementById('so-ki').classList.remove('sel','sel-orig');
+    document.getElementById('so-orig').classList.remove('sel','sel-orig');
+    if (sel === 'ki') document.getElementById('so-ki').classList.add('sel');
+    else document.getElementById('so-orig').classList.add('sel-orig');
+    checkSignoffReady();
+  }
+
+  function updateCharCount() {
+    var txt = document.getElementById('rationale-input').value;
+    var cc = document.getElementById('char-count');
+    cc.textContent = txt.length + ' / 20 min';
+    cc.classList.toggle('ok', txt.length >= 20);
+    checkSignoffReady();
+  }
+
+  function checkSignoffReady() {
+    var txt = document.getElementById('rationale-input').value;
+    var ready = signoffSelection && txt.length >= 20;
+    var btn = document.getElementById('signoff-btn');
+    btn.disabled = !ready;
+    if (ready) { document.getElementById('signoff-status').textContent = 'Ready to sign off'; document.getElementById('signoff-status').style.color = '#15803d'; }
+    else { document.getElementById('signoff-status').textContent = 'Select methodology + enter rationale to enable'; document.getElementById('signoff-status').style.color = '#aaa'; }
+  }
+
+  function saveSignoff() {
+    signoffDone = true;
+    var methodLabel = signoffSelection === 'ki' ? 'ki-computed DPD' : 'Originator-reported DPD';
+    document.getElementById('signoff-complete').style.display = 'flex';
+    document.getElementById('signoff-complete').innerHTML = '✓ Sign-off saved · ' + methodLabel + ' · karthik.velu · today · <span style="text-decoration:underline;cursor:pointer" onclick="editSignoff()">Edit</span>';
+    document.getElementById('signoff-card').classList.add('complete');
+    document.getElementById('signoff-icon').textContent = '✅';
+    var btn = document.getElementById('proceed-btn');
+    btn.disabled = false;
+    document.getElementById('proceed-note').textContent = 'Sign-off complete · Ready to proceed';
+    document.getElementById('proceed-note').style.color = '#15803d';
+    // mark sidebar item done
+    var items = document.querySelectorAll('#sb-A .sidebar-item');
+    if (items[1]) items[1].querySelector('.dot').classList.add('dot-done');
+  }
+
+  function editSignoff() {
+    signoffDone = false;
+    document.getElementById('signoff-complete').style.display = 'none';
+    document.getElementById('signoff-card').classList.remove('complete');
+    document.getElementById('signoff-icon').textContent = '📋';
+    document.getElementById('proceed-btn').disabled = true;
+    document.getElementById('proceed-note').textContent = 'Complete sign-off to proceed';
+    document.getElementById('proceed-note').style.color = '#aaa';
+  }
+</script>
+</body>
+</html>
