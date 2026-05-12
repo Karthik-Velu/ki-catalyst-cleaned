@@ -51,12 +51,14 @@ const STEP_ICONS = {
   'filter-engine':   'filter',
   'draft-pools':     'layers',
   'pool-mode':       'gate',
+  'pool-review':     'shield',
   'pool-workbench':  'layers',
 };
 
 const PART_B_STEPS = [
-  { id: 'pool-mode',      label: 'Pool Mode',      story: 'M2-B0', meta: 'Construct from scratch or review a pre-defined pool' },
-  { id: 'pool-workbench', label: 'Pool Workbench', story: 'M2-B',  meta: 'Select the loans for this transaction' },
+  { id: 'pool-mode',      label: 'Pool Mode',      story: 'M2-B0',  meta: 'Construct from scratch or review a pre-defined pool' },
+  { id: 'pool-review',    label: 'Pool Review',    story: 'M2-B0r', meta: 'Pre-defined pool · flag weak loans and swap them out' },
+  { id: 'pool-workbench', label: 'Pool Workbench', story: 'M2-B',   meta: 'Select the loans for this transaction' },
 ];
 
 const PART_C_STEPS = [
