@@ -1,0 +1,9 @@
+{
+  "name": "ki-catalyst",
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/Ki Catalyst M2.html"
+    }
+  ]
+}

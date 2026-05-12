@@ -1,0 +1,27 @@
+---
+description: After coding tasks in ki-catalyst, commit and push to GitHub unless opted out.
+alwaysApply: true
+---
+
+# ki-catalyst — commit and push by default
+
+When you finish a coding task that modifies tracked files in this repository:
+
+1. Run `git status` to see what changed.
+2. Stage **only** files that belong to the completed task (do not bundle unrelated local edits unless the user asked).
+3. Commit with a clear, conventional message describing **what** changed and **why** (complete sentences OK).
+4. Push to `origin` on the **current branch**: `git push origin HEAD`.
+
+## Skip commit/push when
+
+- The user explicitly asked to leave changes uncommitted or not pushed.
+- There is nothing new to commit (working tree clean and already synced).
+- The task was read-only (no file changes).
+
+## If push fails
+
+Report the error plainly (auth, diverged branch, protected branch, network). Do not force-push (`--force`, `--force-with-lease`) unless the user explicitly requests it.
+
+## Remote
+
+Default remote is GitHub: `https://github.com/Karthik-Velu/ki-catalyst` (private). Use existing credential/PAT setup on the machine.
