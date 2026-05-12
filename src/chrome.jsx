@@ -50,11 +50,13 @@ const STEP_ICONS = {
   'pool-optimizer':  'play',
   'filter-engine':   'filter',
   'draft-pools':     'layers',
+  'pool-mode':       'gate',
   'pool-workbench':  'layers',
 };
 
 const PART_B_STEPS = [
-  { id: 'pool-workbench', label: 'Pool Workbench', story: 'M2-B', meta: 'Select the loans for this transaction' },
+  { id: 'pool-mode',      label: 'Pool Mode',      story: 'M2-B0', meta: 'Construct from scratch or review a pre-defined pool' },
+  { id: 'pool-workbench', label: 'Pool Workbench', story: 'M2-B',  meta: 'Select the loans for this transaction' },
 ];
 
 const PART_C_STEPS = [

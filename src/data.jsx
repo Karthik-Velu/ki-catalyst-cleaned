@@ -157,6 +157,34 @@ const DATA = {
       waInterestRate: 18.4, waRemainingTenure: 16.2, eclRate: 4.6, eclAbs: 184.2,
     },
 
+    // Pool construction mode — 'construct' (build from scratch) or 'review'
+    // (pool is pre-defined, user reviews and swaps). Mock state.
+    poolConstructionMode: null, // null = user has not chosen yet
+
+    // Pre-defined pool — populated when poolConstructionMode === 'review'.
+    // Mock realistic offered-pool stats for a hypothetical term loan / sec.
+    offeredPool: {
+      source: 'tape_field', // 'tape_field' | 'file_upload'
+      sourceLabel: 'pool_flag column · loan_master',
+      uploadedAt: '2026-04-14 · 11:08',
+      uploadedBy: 'karthik.velu',
+      loans: 1420, outstanding: 1870,
+      par30: 16.1, par90: 6.4, eclRate: 5.8, eclAbs: 108.5,
+      waInterestRate: 18.9, waRemainingTenure: 15.4,
+      // Flag counts by severity
+      ineligible: 23,    // WRITTEN_OFF / FRAUD / DECEASED — critical
+      highRisk: 64,      // DPD>90, ki grade D/E/F, ECL>2x portfolio
+      mediumRisk: 138,   // concentration, short tenure, etc.
+      replacements: 0,   // swaps made so far
+    },
+
+    // Available tape columns that could carry a pool flag
+    poolFlagCandidates: [
+      { field: 'pool_flag',       label: 'pool_flag',       schema: 'loan_master',      flagged: 1420 },
+      { field: 'offered_security',label: 'offered_security',schema: 'loan_master',      flagged: 1420 },
+      { field: 'tranche_id',      label: 'tranche_id',      schema: 'loan_master',      flagged: 0 },
+    ],
+
     eclDefinition: {
       dpdMode: 'None × Earliest Overdue',
       defaultThreshold: 'DPD ≥ 90',
