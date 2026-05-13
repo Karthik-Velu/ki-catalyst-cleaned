@@ -1,4 +1,4 @@
-/* global React, Card, Banner, Button, Tag, Icon, DATA */
+/* global React, Card, Banner, Button, Tag, Icon, FilterBar, DATA */
 // ============ Book Segmentation (M2-A3p) ============
 // Addresses review comments (Karthik):
 // · 3 populations — Development (matured) / OOT-eligible / OOT-not-eligible
@@ -168,6 +168,7 @@ const BookSegmentation = ({ onStep } = {}) => {
 
   return (
     <div className="bseg">
+      <FilterBar pageId="lta-book-seg" />
       {/* Strip */}
       <div className="bseg__strip">
         <div className="bseg__strip-item">

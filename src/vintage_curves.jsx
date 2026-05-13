@@ -1,4 +1,4 @@
-/* global React, Card, Button, Tag, Icon, Tile, DATA, SuggestSegmentsPanel */
+/* global React, Card, Button, Tag, Icon, Tile, FilterBar, DATA, SuggestSegmentsPanel */
 // ============ Vintage Curves (M2-A5) ============
 // Collection curves + PD inference, 3-phase layout
 // Reuses tm-* CSS classes for visual consistency
@@ -300,6 +300,7 @@ const VintageCurves = ({ onStep } = {}) => {
 
   return (
     <div className="tm">
+      <FilterBar pageId="lta-vintage" />
       {/* ---- strip ---- */}
       <div className="tm-strip">
         <div className="tm-strip__item"><div className="tm-strip__label">Source</div><div className="tm-strip__value">Matured book</div></div>

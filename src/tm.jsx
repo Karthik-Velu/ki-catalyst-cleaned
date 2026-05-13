@@ -1,4 +1,4 @@
-/* global React, Card, Banner, Button, Tag, Icon, Toggle, DATA, SuggestSegmentsPanel */
+/* global React, Card, Banner, Button, Tag, Icon, Toggle, FilterBar, DATA, SuggestSegmentsPanel */
 // ============ Transition Matrix (M2-A4) ============
 // Addresses review comments:
 // · Fully editable DPD bucket chain (lower/upper bounds, add/remove, reorder) — NO Default pill
@@ -1033,6 +1033,7 @@ const TransitionMatrix = ({ onStep } = {}) => {
 
   return (
     <div className="tm">
+      <FilterBar pageId="lta-tm" />
       {/* Method strip */}
       <div className="tm-strip">
         <div className="tm-strip__item"><div className="tm-strip__label">Train</div><div className="tm-strip__value">6,592 loans</div></div>
