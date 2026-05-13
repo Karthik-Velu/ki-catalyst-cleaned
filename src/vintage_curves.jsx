@@ -170,7 +170,7 @@ const VcValidationStrip = ({ curveMode, activeFilterCount, valResults, onRun }) 
                 <th>{rows ? 'Segment / cohort' : metricLabel}</th>
                 <th>Predicted</th>
                 <th>Actual</th>
-                <th>Std. dev</th>
+                <th>% of population</th>
               </tr>
             </thead>
             <tbody>
@@ -179,14 +179,14 @@ const VcValidationStrip = ({ curveMode, activeFilterCount, valResults, onRun }) 
                   <td className="tm-val__bucket">{r.label}</td>
                   <td className="mono">{r.predicted.toFixed(2)}%</td>
                   <td className="mono">{r.actual.toFixed(2)}%</td>
-                  <td className="mono tm-muted">±{r.std.toFixed(2)}%</td>
+                  <td className="mono tm-muted">{r.pctPop.toFixed(2)}%</td>
                 </tr>
               )) : (
                 <tr>
                   <td className="tm-val__bucket">At end of period ({valResults.period}m)</td>
                   <td className="mono">{valResults.predicted.toFixed(2)}%</td>
                   <td className="mono">{valResults.actual.toFixed(2)}%</td>
-                  <td className="mono tm-muted">±{valResults.std.toFixed(2)}%</td>
+                  <td className="mono tm-muted">100.00%</td>
                 </tr>
               )}
             </tbody>
@@ -329,7 +329,7 @@ const VintageCurves = ({ onStep } = {}) => {
         const h = ((c.id || c.label || '').charCodeAt(0) * 31 + i * 7) >>> 0;
         const pred = Math.max(0.5, base + shift + ((h % 30) - 15) * 0.25);
         const act  = pred + ((h % 13) - 6) * 0.22;
-        return { key: c.id || `c-${i}`, label: c.label, predicted: pred, actual: act, std: 0.7 + (h % 8) * 0.04 };
+        return { key: c.id || `c-${i}`, label: c.label, predicted: pred, actual: act, pctPop: c.pctOfPop || 0 };
       });
       setValResults({ period, rows });
     } else if (segCuts && segCuts.length > 0) {
@@ -341,7 +341,7 @@ const VintageCurves = ({ onStep } = {}) => {
         const h = Math.abs(key.split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, i + 1));
         const pred = Math.max(0.5, base + shift + ((h % 24) - 12) * 0.3);
         const act  = pred + ((h % 11) - 5) * 0.25;
-        return { key, label: combo.join(' · '), predicted: pred, actual: act, std: 0.7 + (h % 8) * 0.04 };
+        return { key, label: combo.join(' · '), predicted: pred, actual: act, pctPop: 100 / Math.max(1, combos.length) };
       });
       setValResults({ period, rows });
     }
@@ -369,9 +369,6 @@ const VintageCurves = ({ onStep } = {}) => {
           <div className="tm-phase__title">Explore</div>
           <Tag tone="info" className="tm-phase__badge">Visual only · matured book</Tag>
           <div className="tm-phase__right">
-            <Button variant={suggestOpen ? 'primary' : 'outline'} size="sm" onClick={() => setSuggestOpen(v => !v)}>
-              {suggestOpen ? '✕ Hide suggestions' : '✨ Suggest segments'}
-            </Button>
             <Button variant={cohortsOpen ? 'primary' : 'outline'} size="sm" icon="sparkles" onClick={() => setCohortsOpen(v => !v)}>
               {cohortsOpen ? '✕ Hide cohorts' : 'Suggest Cohorts'}
             </Button>
@@ -400,24 +397,6 @@ const VintageCurves = ({ onStep } = {}) => {
               ))}
             </div>
           </div>
-
-          <SuggestSegmentsPanel
-            open={suggestOpen}
-            onClose={() => setSuggestOpen(false)}
-            dims={VC_FILTER_DIMS}
-            metricLabel={curveMode === 'pd' ? 'Cum. default rate' : 'Cum. collection efficiency'}
-            metricUnit="%"
-            higherIsBetter={curveMode === 'collection'}
-            portfolioBaseline={curveMode === 'pd' ? 12.4 : 88.6}
-            contextSeed={`vc:${curveMode}`}
-            onUseSuggestion={(s) => {
-              setSegCuts(s.dims);
-              setCohortSet(null);
-              setComputed(false); setVcFinalised(false);
-              setSuggestOpen(false);
-              setPendingAutoValidate(true);
-            }}
-          />
 
           <SuggestCohortsPanel
             open={cohortsOpen}
@@ -541,7 +520,7 @@ const VintageCurves = ({ onStep } = {}) => {
                   const h = ((c.id || c.label || '').charCodeAt(0) * 31 + i * 7) >>> 0;
                   const pred = Math.max(0.5, base + shift + ((h % 30) - 15) * 0.25);
                   const act  = pred + ((h % 13) - 6) * 0.22;
-                  return { key: c.id || `c-${i}`, label: c.label, predicted: pred, actual: act, std: 0.7 + (h % 8) * 0.04 };
+                  return { key: c.id || `c-${i}`, label: c.label, predicted: pred, actual: act, pctPop: c.pctOfPop || 0 };
                 });
                 setValResults({ period, rows });
               } else if (segCuts && segCuts.length > 0) {
@@ -554,7 +533,7 @@ const VintageCurves = ({ onStep } = {}) => {
                   const h = Math.abs(key.split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, i + 1));
                   const pred = Math.max(0.5, base + shift + ((h % 24) - 12) * 0.3);
                   const act  = pred + ((h % 11) - 5) * 0.25;
-                  return { key, label: combo.join(' · '), predicted: pred, actual: act, std: 0.7 + (h % 8) * 0.04 };
+                  return { key, label: combo.join(' · '), predicted: pred, actual: act, pctPop: 100 / Math.max(1, combos.length) };
                 });
                 setValResults({ period, rows });
               } else {

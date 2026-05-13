@@ -99,7 +99,7 @@ const SuggestCohortsPanel = ({
   totalLoans     = 4200,
   onUseSuggestion,
 }) => {
-  const [activeTab, setActiveTab]   = React.useState('mode1');
+  const [activeTab, setActiveTab]   = React.useState('mode2');
   const [computing, setComputing]   = React.useState(false);
   const [ready, setReady]           = React.useState(false);
   const [minPct, setMinPct]         = React.useState(1);
@@ -152,9 +152,8 @@ const SuggestCohortsPanel = ({
     : String(n);
 
   const tabs = [
-    { id: 'mode1', label: 'Dimension ranking' },
     { id: 'mode2', label: 'Cross-dimension' },
-    { id: 'mode3', label: 'CART cohorts' },
+    { id: 'mode3', label: 'Cohort list' },
   ];
 
   return (
@@ -190,65 +189,6 @@ const SuggestCohortsPanel = ({
         <div style={{ padding: '20px 14px', textAlign: 'center' }}>
           <span className="tm-muted" style={{ fontSize: 11 }}>↻ Scanning risk dimensions…</span>
         </div>
-      )}
-
-      {/* ─── Mode 1: dimension ranking ─── */}
-      {!computing && ready && activeTab === 'mode1' && (
-        <>
-          <div className="tm-muted" style={{ padding: '7px 14px 3px', fontSize: 11 }}>
-            Every dimension ranked by spread in <strong>{metricLabel}</strong>. Use a dimension to apply it as the segmentation cut.
-          </div>
-          <table className="tm-diff-table" style={{ margin: 0 }}>
-            <thead>
-              <tr>
-                <th style={{ textAlign: 'left' }}>Dimension</th>
-                <th style={{ textAlign: 'right' }}>Segments</th>
-                <th style={{ textAlign: 'right' }}>Min {metricLabel}</th>
-                <th style={{ textAlign: 'right' }}>Max {metricLabel}</th>
-                <th style={{ textAlign: 'right' }}>Spread</th>
-                <th style={{ textAlign: 'left' }}>Signal</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {mode1.map((r, i) => {
-                const tone = signalTone(r.signal);
-                return (
-                  <tr key={r.dim}>
-                    <td className="tm-diff-table__name" style={{ fontSize: 12 }}>
-                      {i === 0 && <span style={{ fontSize: 9, fontWeight: 700, color: 'var(--amber-600)', marginRight: 4 }}>★</span>}
-                      {r.dim}
-                    </td>
-                    <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11 }}>{r.segCount}</td>
-                    <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11, color: higherIsBetter ? 'var(--bad-700)' : 'var(--good-600)' }}>
-                      {fmt(r.minM)}{metricUnit}
-                    </td>
-                    <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11, color: higherIsBetter ? 'var(--good-700)' : 'var(--bad-700)' }}>
-                      {fmt(r.maxM)}{metricUnit}
-                    </td>
-                    <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, color: tone.color }}>
-                      +{fmt(r.spread)}{metricUnit}
-                    </td>
-                    <td>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <span style={{ width: 7, height: 7, borderRadius: 99, background: tone.color, display: 'inline-block' }} />
-                        <span style={{ fontSize: 10, color: tone.color, fontWeight: 700 }}>{tone.label}</span>
-                      </span>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <Button variant="outline" size="sm" onClick={() => onUseSuggestion && onUseSuggestion({ dims: [r.dim], mode: 'mode1' })}>
-                        Use
-                      </Button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <div style={{ padding: '6px 14px', fontSize: 10 }} className="tm-muted">
-            Top dimension (★) has the highest between-group variance in {metricLabel.toLowerCase()}. Scanning all {mode1.length} dimensions regardless of active filters.
-          </div>
-        </>
       )}
 
       {/* ─── Mode 2: cross-dimension ─── */}

@@ -524,10 +524,10 @@ const ValidationStrip = ({ onRun, results }) => {
           <table className="tm-val__table tm-val__table--segments">
             <thead>
               <tr>
-                <th>Segment</th>
+                <th>Segment / cohort</th>
                 <th>Predicted (Def. of Default)</th>
                 <th>Actual observed</th>
-                <th>Std. deviation</th>
+                <th>% of population</th>
               </tr>
             </thead>
             <tbody>
@@ -536,7 +536,7 @@ const ValidationStrip = ({ onRun, results }) => {
                   <td className="tm-val__bucket">{row.label}</td>
                   <td className="mono">{row.predicted.toFixed(2)}%</td>
                   <td className="mono">{row.actual.toFixed(2)}%</td>
-                  <td className="mono tm-muted">±{row.std.toFixed(2)}%</td>
+                  <td className="mono tm-muted">{row.pctPop.toFixed(2)}%</td>
                 </tr>
               ))}
             </tbody>
@@ -951,7 +951,7 @@ const TransitionMatrix = ({ onStep } = {}) => {
 
   const tmSegments = useMemo(() => {
     if (calcBasis === 'cohort' && cohortSet && cohortSet.length > 0) {
-      return cohortSet.map(c => ({ key: c.id, label: c.label, dimVals: c.values }));
+      return cohortSet.map(c => ({ key: c.id, label: c.label, pctOfPop: c.pctOfPop }));
     }
     return buildTmSegments(filters, mobOn, mobBins, calcBasis, calcCuts, calcMobApplies);
   }, [filters, mobOn, mobBins, calcBasis, calcCuts, calcMobApplies, cohortSet]);
@@ -1004,12 +1004,15 @@ const TransitionMatrix = ({ onStep } = {}) => {
   };
 
   const runValidation = (period) => {
+    const n = tmSegments.length || 1;
     const rows = tmSegments.map((seg, idx) => {
       const seed = hashTmSeed(`${seg.key}|${period}|${idx}`);
       const predicted = 8.5 + (period - 12) * 0.4 + activeFilterCount * 0.35 + (seed % 19) * 0.11;
       const actual = predicted + ((seed * 3) % 11 - 5) * 0.16;
-      const std = 0.68 + (seed % 12) * 0.035;
-      return { key: seg.key, label: seg.label, predicted, actual, std };
+      const pctPop = typeof seg.pctOfPop === 'number'
+        ? seg.pctOfPop
+        : Math.max(0.5, (100 / n) + ((seed % 30) - 15) * 0.3);
+      return { key: seg.key, label: seg.label, predicted, actual, pctPop };
     });
     setValResults({ period, rows });
   };
@@ -1077,9 +1080,6 @@ const TransitionMatrix = ({ onStep } = {}) => {
                 {recomputing ? '↻ Recomputing…' : '↻ Recompute matrix'}
               </Button>
             )}
-            <Button variant={suggestOpen ? 'primary' : 'outline'} size="sm" onClick={() => setSuggestOpen(v => !v)}>
-              {suggestOpen ? '✕ Hide suggestions' : '✨ Suggest segments'}
-            </Button>
             <Button variant={cohortsOpen ? 'primary' : 'outline'} size="sm" icon="sparkles" onClick={() => setCohortsOpen(v => !v)}>
               {cohortsOpen ? '✕ Hide cohorts' : 'Suggest Cohorts'}
             </Button>
@@ -1123,25 +1123,6 @@ const TransitionMatrix = ({ onStep } = {}) => {
                   ))}
                 </div>
               </div>
-
-              <SuggestSegmentsPanel
-                open={suggestOpen}
-                onClose={() => setSuggestOpen(false)}
-                dims={FILTER_DIMS}
-                metricLabel="12m PD"
-                metricUnit="%"
-                portfolioBaseline={9.4}
-                contextSeed={`tm:${tmFromSnapshotMonth}:${transitionLag}`}
-                onUseSuggestion={(s) => {
-                  setCalcBasis('segment');
-                  setCalcCuts(s.dims);
-                  setCohortSet(null);
-                  setPdResults(null);
-                  setValResults(null);
-                  setSuggestOpen(false);
-                  setPendingAutoValidate(true);
-                }}
-              />
 
               <SuggestCohortsPanel
                 open={cohortsOpen}
@@ -1412,7 +1393,7 @@ const TransitionMatrix = ({ onStep } = {}) => {
                 <input type="radio" checked={calcBasis === 'portfolio'} onChange={() => { setCalcBasis('portfolio'); setPdResults(null); setValResults(null); setTmFinalised(false); }} /> Whole portfolio
               </label>
               <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 13, marginTop: 12 }}>
-                <input type="radio" checked={calcBasis === 'segment'} onChange={() => { setCalcBasis('segment'); setPdResults(null); setValResults(null); setTmFinalised(false); }} style={{ marginTop: 4 }} /> 
+                <input type="radio" checked={calcBasis === 'segment'} onChange={() => { setCalcBasis('segment'); setPdResults(null); setValResults(null); setTmFinalised(false); }} style={{ marginTop: 4 }} />
                 <span style={{ marginTop: 2, marginRight: 8, whiteSpace: 'nowrap' }}>By segmentation cut</span>
                 {calcBasis === 'segment' && (
                   <div style={{ flex: 1 }}>
@@ -1435,6 +1416,23 @@ const TransitionMatrix = ({ onStep } = {}) => {
                   </div>
                 )}
               </label>
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 13, marginTop: 12 }}>
+                <input type="radio" checked={calcBasis === 'cohort'} onChange={() => { setCalcBasis('cohort'); setPdResults(null); setValResults(null); setTmFinalised(false); }} disabled={!cohortSet || cohortSet.length === 0} style={{ marginTop: 4 }} />
+                <span style={{ marginTop: 2, marginRight: 8, whiteSpace: 'nowrap', color: (!cohortSet || cohortSet.length === 0) ? 'var(--ink-400)' : undefined }}>By cohort scheme</span>
+                {cohortSet && cohortSet.length > 0 ? (
+                  <div className="tm-muted" style={{ fontSize: 11, marginTop: 4 }}>
+                    {cohortSet.length} cohorts ready · {cohortSet[0].splitDims?.join(' × ') || 'multi-dim'}
+                    {' · '}
+                    <button type="button" className="tm-linkbtn" onClick={() => { setCohortSet(null); if (calcBasis === 'cohort') setCalcBasis('portfolio'); setPdResults(null); setValResults(null); setTmFinalised(false); }}>
+                      Clear cohort scheme
+                    </button>
+                  </div>
+                ) : (
+                  <span className="tm-muted" style={{ fontSize: 11, marginTop: 4, fontStyle: 'italic' }}>
+                    No cohorts yet — open <strong>Suggest Cohorts → Cohort list</strong> in Phase 1 and click "Use these N cohorts →"
+                  </span>
+                )}
+              </label>
             </div>
             {mobOn && (
               <div>
@@ -1455,9 +1453,12 @@ const TransitionMatrix = ({ onStep } = {}) => {
           </div>
           {pdResults && pdResults.segments && pdResults.segments.length > 0 && (() => {
             const isSegmentMode = calcBasis === 'segment' && pdResults.segments[0].dimVals;
+            const isCohortMode  = calcBasis === 'cohort';
             const headerCols = isSegmentMode
               ? [...calcCuts, ...(mobOn && calcMobApplies ? ['MOB'] : [])]
-              : ['Segment'];
+              : isCohortMode
+                ? ['Cohort']
+                : ['Segment'];
             const totalLoans = pdResults.segments.reduce((a, s) => a + (s.loans || 0), 0);
             const avgPd = pdResults.segments.reduce((a, s) => a + s.totalPd * (s.loans || 1), 0) / Math.max(1, totalLoans);
             return (
