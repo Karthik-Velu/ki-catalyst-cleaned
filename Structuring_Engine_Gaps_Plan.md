@@ -22,9 +22,13 @@ Engine implementations in `src/structuring.jsx`:
 ## Chunk 1 — Bug fixes + cheap hookups (S)
 
 * Yield-haircut sign fix (engine line 81 — `+` → `−`; flip preset signs)
-* Senior / Mezz Retained toggle wired end-to-end (originator cash advance
-  drops by retained notional; retained tranche cashflows fold into
-  originator stream)
+* Senior / Mezz / Junior Retained toggle wired end-to-end (originator
+  cash advance drops by retained notional; retained tranche cashflows
+  fold into originator stream). Retention applies to any tranche level
+  — senior, mezz, and junior — matching real-world risk-retention
+  practice.
+* Remove Target Rating column from tranche table (cosmetic; never read
+  by engine; clutters the UI)
 * Payment frequency Monthly / Quarterly / Annual actually drives when
   tranches pay
 * Day count convention (Act/365, Act/360, 30/360) actually scales monthly
