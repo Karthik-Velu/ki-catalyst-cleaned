@@ -72,11 +72,6 @@ function makeLoan(i) {
     status = r === 0 ? 'WRITTEN_OFF' : r === 1 ? 'FRAUD' : r === 2 ? 'DECEASED' : r === 3 ? 'RESTRUCTURED' : 'ACTIVE';
   }
   const dpdBand = dpdBandFor(dpd);
-  const grade = dpd <= 30  ? pickPR(['A','B'], i, 14)
-              : dpd <= 60  ? pickPR(['B','C'], i, 14)
-              : dpd <= 90  ? pickPR(['C','D'], i, 14)
-              : dpd <= 120 ? pickPR(['D','E'], i, 14)
-              : pickPR(['E','F'], i, 14);
   const outstanding    = 50000 + (hashPR(i, 18) % 3950000);
   const interestRate   = 14 + (hashPR(i, 19) % 1200) / 100;
   const remainingTenure = 3 + (hashPR(i, 20) % 33);
@@ -87,7 +82,7 @@ function makeLoan(i) {
   const ineligible = ['WRITTEN_OFF','FRAUD','DECEASED'].includes(status);
   return {
     id: 'L-2024-' + String(10000 + i),
-    product, region, status, grade, dpd, dpdBand,
+    product, region, status, dpd, dpdBand,
     outstanding, interestRate, remainingTenure,
     pd, lgd, eclRate, ecl, ineligible,
   };
@@ -126,7 +121,7 @@ function segSeverity(seg) {
 function loanFlag(loan) {
   if (loan.ineligible) return { severity: 'critical', reason: `Ineligible: ${loan.status}` };
   if (loan.dpd > 90)   return { severity: 'high',     reason: `DPD ${loan.dpd}` };
-  if (['D','E','F'].includes(loan.grade)) return { severity: 'high', reason: `Grade ${loan.grade}` };
+  if (loan.eclRate > 0.10) return { severity: 'high', reason: `High ECL ${fmtPct(loan.eclRate)}` };
   if (loan.remainingTenure < 6) return { severity: 'medium', reason: `Tenure ${loan.remainingTenure}m` };
   return { severity: 'ok', reason: '—' };
 }
@@ -273,6 +268,59 @@ const PoolReview = ({ onContinue, onChangeMode } = {}) => {
   const hasCritical  = segCounts.critical > 0;
   const totalSwaps   = Object.keys(replacedSegs).length;
   const totalRem     = removedSegs.size;
+
+  // Build a list of affected loans (removed, replaced-by-segment, replaced-with-loan)
+  // for export to the originator.
+  const buildSwapList = () => {
+    const rows = [];
+    for (const l of allLoans) {
+      const sk = segKey(l.product, l.dpdBand);
+      if (removedSegs.has(sk)) {
+        rows.push({ ...l, action: 'removed', replacement: '—' });
+        continue;
+      }
+      if (replacedSegs[sk]) {
+        const r = replacedSegs[sk];
+        rows.push({ ...l, action: 'replaced_by_segment', replacement: `${r.product} · DPD ${r.dpdBand}` });
+        continue;
+      }
+      if (loanRepls[l.id]) {
+        const sub = loanRepls[l.id];
+        rows.push({ ...l, action: 'replaced_with_loan', replacement: sub.id });
+      }
+    }
+    return rows;
+  };
+
+  const downloadSwapList = () => {
+    const rows = buildSwapList();
+    const header = ['loan_id','product_type','region','dpd','dpd_band','outstanding_kes','pd','lgd','ecl_rate','status','action','replacement'];
+    const lines = [header.join(',')];
+    for (const r of rows) {
+      lines.push([
+        r.id, r.product, r.region, r.dpd, r.dpdBand,
+        r.outstanding, r.pd.toFixed(4), r.lgd.toFixed(4), r.eclRate.toFixed(4),
+        r.status, r.action, `"${r.replacement}"`,
+      ].join(','));
+    }
+    const csv  = lines.join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url;
+    a.download = `swapped_loans_${new Date().toISOString().slice(0,10)}.csv`;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 0);
+  };
+
+  const swapListCount = (() => {
+    let n = 0;
+    for (const l of allLoans) {
+      const sk = segKey(l.product, l.dpdBand);
+      if (removedSegs.has(sk) || replacedSegs[sk] || loanRepls[l.id]) n++;
+    }
+    return n;
+  })();
 
   return (
     <div className="prv">
@@ -449,7 +497,6 @@ const PoolReview = ({ onContinue, onChangeMode } = {}) => {
                   <th>Region</th>
                   <th style={{ textAlign: 'right' }}>Outstanding</th>
                   <th style={{ textAlign: 'right' }}>DPD</th>
-                  <th style={{ textAlign: 'center' }}>Grade</th>
                   <th style={{ textAlign: 'right' }}>ECL rate</th>
                   <th>Status</th>
                   <th style={{ textAlign: 'right' }}>Fine-tune</th>
@@ -468,7 +515,6 @@ const PoolReview = ({ onContinue, onChangeMode } = {}) => {
                         <td>{l.region}</td>
                         <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}>{fmtK(l.outstanding)}</td>
                         <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}>{l.dpd}</td>
-                        <td style={{ textAlign: 'center', fontWeight: 700 }}>{l.grade}</td>
                         <td style={{ textAlign: 'right' }}>
                           <span className={`prv__ecl-badge prv__ecl-badge--${flag.severity}`}>{fmtPct(l.eclRate)}</span>
                         </td>
@@ -642,6 +688,13 @@ const PoolReview = ({ onContinue, onChangeMode } = {}) => {
             : `✓ Pool ready · ${totalSwaps} segment swap${totalSwaps !== 1 ? 's' : ''} · ${totalRem} segment${totalRem !== 1 ? 's' : ''} removed · ECL ${liveMetrics.eclRate}%.`}
         </div>
         <Button
+          variant="outline" size="md"
+          disabled={swapListCount === 0}
+          onClick={downloadSwapList}
+        >
+          ⬇ Download swap list ({swapListCount.toLocaleString()})
+        </Button>
+        <Button
           variant="primary" size="lg" iconRight="chevron-right"
           disabled={hasCritical}
           onClick={() => onContinue && onContinue()}
@@ -740,7 +793,7 @@ const LoanSwapDrawer = ({ loan, substitutes, onClose, onSwap }) => (
         <div className="prv__drawer-loan-row"><span>Region</span><strong>{loan.region}</strong></div>
         <div className="prv__drawer-loan-row"><span>Outstanding</span><strong>{fmtK(loan.outstanding)}</strong></div>
         <div className="prv__drawer-loan-row"><span>DPD</span><strong>{loan.dpd} days</strong></div>
-        <div className="prv__drawer-loan-row"><span>Grade</span><strong>{loan.grade}</strong></div>
+        <div className="prv__drawer-loan-row"><span>Status</span><strong>{loan.status}</strong></div>
         <div className="prv__drawer-loan-row prv__drawer-loan-row--bad">
           <span>ECL rate</span><strong>{fmtPct(loan.eclRate)}</strong>
         </div>
