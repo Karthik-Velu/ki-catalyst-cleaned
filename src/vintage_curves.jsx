@@ -139,14 +139,17 @@ const VcValidationStrip = ({ curveMode, activeFilterCount, valResults, onRun }) 
   };
 
   const isCollection = curveMode === 'collection';
-  const metricLabel = isCollection ? 'Collection rate' : 'Default rate';
+  const metricLabel = isCollection ? 'Cum. collection efficiency' : 'Cum. default rate';
+  const rows = valResults?.rows;
 
   return (
     <div className="tm-val">
       <div className="tm-val__head">
         <div>
           <div className="tm-val__title">Validation — predicted vs actual (test set)</div>
-          <div className="tm-val__sub">1,648 loans held out · run on current curves and selected filters · {activeFilterCount} filter{activeFilterCount !== 1 ? 's' : ''} active</div>
+          <div className="tm-val__sub">
+            1,648 loans held out · {rows ? `${rows.length} segment / cohort row${rows.length !== 1 ? 's' : ''}` : `${activeFilterCount} filter${activeFilterCount !== 1 ? 's' : ''} active`}
+          </div>
         </div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
           <select value={valPeriod} onChange={e => setValPeriod(Number(e.target.value))} style={{ padding: '4px 8px', borderRadius: 4, border: '1px solid var(--ink-200)' }}>
@@ -160,24 +163,35 @@ const VcValidationStrip = ({ curveMode, activeFilterCount, valResults, onRun }) 
         </div>
       </div>
       {valResults && (
-        <table className="tm-val__table">
-          <thead>
-            <tr>
-              <th>{metricLabel}</th>
-              <th>Predicted (from matured curves)</th>
-              <th>Actual observed</th>
-              <th>Std. deviation</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td className="tm-val__bucket">At end of period ({valResults.period}m)</td>
-              <td className="mono">{valResults.predicted.toFixed(2)}%</td>
-              <td className="mono">{valResults.actual.toFixed(2)}%</td>
-              <td className="mono tm-muted">±{valResults.std.toFixed(2)}%</td>
-            </tr>
-          </tbody>
-        </table>
+        <div style={{ maxHeight: rows && rows.length > 8 ? 320 : 'none', overflowY: rows && rows.length > 8 ? 'auto' : 'visible' }}>
+          <table className="tm-val__table">
+            <thead>
+              <tr>
+                <th>{rows ? 'Segment / cohort' : metricLabel}</th>
+                <th>Predicted</th>
+                <th>Actual</th>
+                <th>Std. dev</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows ? rows.map(r => (
+                <tr key={r.key}>
+                  <td className="tm-val__bucket">{r.label}</td>
+                  <td className="mono">{r.predicted.toFixed(2)}%</td>
+                  <td className="mono">{r.actual.toFixed(2)}%</td>
+                  <td className="mono tm-muted">±{r.std.toFixed(2)}%</td>
+                </tr>
+              )) : (
+                <tr>
+                  <td className="tm-val__bucket">At end of period ({valResults.period}m)</td>
+                  <td className="mono">{valResults.predicted.toFixed(2)}%</td>
+                  <td className="mono">{valResults.actual.toFixed(2)}%</td>
+                  <td className="mono tm-muted">±{valResults.std.toFixed(2)}%</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
@@ -211,6 +225,9 @@ const VintageCurves = ({ onStep } = {}) => {
   const [suggestOpen, setSuggestOpen] = useState(false);
   // Suggest cohorts panel
   const [cohortsOpen, setCohortsOpen] = useState(false);
+  // Cohort scheme (when applied) + auto-validate trigger
+  const [cohortSet, setCohortSet] = useState(null);
+  const [pendingAutoValidate, setPendingAutoValidate] = useState(false);
 
   // granularity-aware cohort list
   const cohortList = cohortGranul === 'quarterly' ? ALL_Q_COHORTS : ALL_M_COHORTS;
@@ -300,6 +317,36 @@ const VintageCurves = ({ onStep } = {}) => {
     setTimeout(() => { setComputing(false); setComputed(true); }, 1200);
   };
 
+  // Auto-run validation when a Suggest "Use" action lands new segments/cohorts
+  useEffect(() => {
+    if (!pendingAutoValidate) return;
+    setPendingAutoValidate(false);
+    const period = 12;
+    const base = curveMode === 'pd' ? 8.3 : 93.5;
+    const shift = activeFilterCount * 0.4;
+    if (cohortSet && cohortSet.length > 0) {
+      const rows = cohortSet.map((c, i) => {
+        const h = ((c.id || c.label || '').charCodeAt(0) * 31 + i * 7) >>> 0;
+        const pred = Math.max(0.5, base + shift + ((h % 30) - 15) * 0.25);
+        const act  = pred + ((h % 13) - 6) * 0.22;
+        return { key: c.id || `c-${i}`, label: c.label, predicted: pred, actual: act, std: 0.7 + (h % 8) * 0.04 };
+      });
+      setValResults({ period, rows });
+    } else if (segCuts && segCuts.length > 0) {
+      const dimValGroups = segCuts.map(d => VC_FILTER_DIMS[d] || ['All']);
+      let combos = [[]];
+      dimValGroups.forEach(vals => { combos = combos.flatMap(combo => vals.map(v => [...combo, v])); });
+      const rows = combos.map((combo, i) => {
+        const key = combo.join('|') + '|' + i;
+        const h = Math.abs(key.split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, i + 1));
+        const pred = Math.max(0.5, base + shift + ((h % 24) - 12) * 0.3);
+        const act  = pred + ((h % 11) - 5) * 0.25;
+        return { key, label: combo.join(' · '), predicted: pred, actual: act, std: 0.7 + (h % 8) * 0.04 };
+      });
+      setValResults({ period, rows });
+    }
+  }, [pendingAutoValidate, cohortSet, segCuts, curveMode, activeFilterCount]);
+
   return (
     <div className="tm">
       <FilterBar pageId="lta-vintage" />
@@ -358,14 +405,17 @@ const VintageCurves = ({ onStep } = {}) => {
             open={suggestOpen}
             onClose={() => setSuggestOpen(false)}
             dims={VC_FILTER_DIMS}
-            metricLabel={curveMode === 'pd' ? 'Cum. default rate' : 'Cum. collection rate'}
+            metricLabel={curveMode === 'pd' ? 'Cum. default rate' : 'Cum. collection efficiency'}
             metricUnit="%"
+            higherIsBetter={curveMode === 'collection'}
             portfolioBaseline={curveMode === 'pd' ? 12.4 : 88.6}
             contextSeed={`vc:${curveMode}`}
             onUseSuggestion={(s) => {
               setSegCuts(s.dims);
+              setCohortSet(null);
               setComputed(false); setVcFinalised(false);
               setSuggestOpen(false);
+              setPendingAutoValidate(true);
             }}
           />
 
@@ -373,16 +423,23 @@ const VintageCurves = ({ onStep } = {}) => {
             open={cohortsOpen}
             onClose={() => setCohortsOpen(false)}
             dims={VC_FILTER_DIMS}
-            metricLabel={curveMode === 'pd' ? 'Cum. default rate' : '1 − Collection rate'}
+            metricLabel={curveMode === 'pd' ? 'Cum. default rate' : 'Cum. collection efficiency'}
             metricUnit="%"
-            higherIsBetter={false}
-            portfolioBaseline={curveMode === 'pd' ? 12.4 : (100 - 88.6)}
+            higherIsBetter={curveMode === 'collection'}
+            portfolioBaseline={curveMode === 'pd' ? 12.4 : 88.6}
             contextSeed={`vc-cohorts:${curveMode}`}
             totalLoans={4200}
             onUseSuggestion={(s) => {
-              setSegCuts(s.dims);
+              if (s.mode === 'cohorts') {
+                setCohortSet(s.cohorts);
+                setSegCuts(s.splitDims || []);
+              } else {
+                setSegCuts(s.dims);
+                setCohortSet(null);
+              }
               setComputed(false); setVcFinalised(false);
               setCohortsOpen(false);
+              setPendingAutoValidate(true);
             }}
           />
 
@@ -476,12 +533,35 @@ const VintageCurves = ({ onStep } = {}) => {
 
             {/* Validation strip */}
             <VcValidationStrip curveMode={curveMode} activeFilterCount={activeFilterCount} valResults={valResults} onRun={(period) => {
-              // mock results
               const base = curveMode === 'pd' ? 8.3 : 93.5;
               const shift = (period - 12) * 0.3 + activeFilterCount * 0.4;
-              const pred = base + shift;
-              const act = pred + ((activeFilterCount + 1) % 5 - 2) * 0.6;
-              setValResults({ predicted: pred, actual: act, std: 0.74, period });
+              // Multi-row when cohorts or per-segment cuts are active
+              if (cohortSet && cohortSet.length > 0) {
+                const rows = cohortSet.map((c, i) => {
+                  const h = ((c.id || c.label || '').charCodeAt(0) * 31 + i * 7) >>> 0;
+                  const pred = Math.max(0.5, base + shift + ((h % 30) - 15) * 0.25);
+                  const act  = pred + ((h % 13) - 6) * 0.22;
+                  return { key: c.id || `c-${i}`, label: c.label, predicted: pred, actual: act, std: 0.7 + (h % 8) * 0.04 };
+                });
+                setValResults({ period, rows });
+              } else if (segCuts && segCuts.length > 0) {
+                // expand per-segment-dim values into rows
+                const dimValGroups = segCuts.map(d => VC_FILTER_DIMS[d] || ['All']);
+                let combos = [[]];
+                dimValGroups.forEach(vals => { combos = combos.flatMap(combo => vals.map(v => [...combo, v])); });
+                const rows = combos.map((combo, i) => {
+                  const key = combo.join('|') + '|' + i;
+                  const h = Math.abs(key.split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, i + 1));
+                  const pred = Math.max(0.5, base + shift + ((h % 24) - 12) * 0.3);
+                  const act  = pred + ((h % 11) - 5) * 0.25;
+                  return { key, label: combo.join(' · '), predicted: pred, actual: act, std: 0.7 + (h % 8) * 0.04 };
+                });
+                setValResults({ period, rows });
+              } else {
+                const pred = base + shift;
+                const act = pred + ((activeFilterCount + 1) % 5 - 2) * 0.6;
+                setValResults({ predicted: pred, actual: act, std: 0.74, period });
+              }
             }} />
           </Card>
         </div>

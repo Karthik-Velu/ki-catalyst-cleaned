@@ -42,55 +42,38 @@ function buildMode2(dims, baseline, seedStr) {
   return combos.sort((a, b) => b.spread - a.spread);
 }
 
-// ─── Mode 3: single CART tree (2 levels); leaves ranked by risk metric ────────
-function buildCartLeaves(dims, baseline, seedStr, minLeaf, maxLeaf, totalLoans) {
+// ─── Mode 3: ~100 cohorts from top-3 dimension cross-product, leaf-size-filtered ──
+// Each cohort = unique combination of (top-1 value, top-2 value, top-3 value).
+// pctOfPop is hash-derived (uniform-ish over 0.2..5.5%); cohorts whose pctOfPop
+// falls within [minPct, maxPct] are kept. With min=1, max=5 we expect ~60-120
+// surviving cohorts depending on the dim cardinality.
+function buildCohorts(dims, baseline, seedStr, minPct, maxPct) {
   const ranked = buildMode1(dims, baseline, seedStr);
-  if (ranked.length < 2) return [];
+  if (ranked.length < 3) return [];
 
-  const dim1 = ranked[0].dim;
-  const dim2 = ranked[1].dim;
-  const vals1 = dims[dim1] || [];
-  const vals2 = dims[dim2] || [];
+  const dim1 = ranked[0].dim, dim2 = ranked[1].dim, dim3 = ranked[2].dim;
+  const valsA = dims[dim1] || [], valsB = dims[dim2] || [], valsC = dims[dim3] || [];
 
-  const half1 = Math.ceil(vals1.length / 2);
-  const half2 = Math.ceil(vals2.length / 2);
-
-  const g1Sides = [
-    { key: 'A', vals: vals1.slice(0, half1) },
-    { key: 'B', vals: vals1.slice(half1) },
-  ];
-  const g2Sides = [
-    { key: 'X', vals: vals2.slice(0, half2) },
-    { key: 'Y', vals: vals2.slice(half2) },
-  ];
-
-  const leaves = [];
-  g1Sides.forEach(g1 => {
-    g2Sides.forEach(g2 => {
-      const h = schHash(g1.key + g2.key + ':' + seedStr);
-      const rawLoans = Math.round(totalLoans / 4 + ((h % 100) - 50) * totalLoans / 220);
-      const loans = Math.max(minLeaf, Math.min(maxLeaf, rawLoans));
-      if (loans < minLeaf) return;
-      const riskDelta =
-        (g1.key === 'B' ? 1 : -1) * baseline * 0.15 +
-        (g2.key === 'Y' ? 1 : -1) * baseline * 0.10 +
-        ((h % 28) - 14) * baseline / 100;
-      const metric = Math.max(0.1, baseline + riskDelta);
-      const pathStr = `${dim1} ∈ {${g1.vals.slice(0, 2).join(', ')}${g1.vals.length > 2 ? '…' : ''}}`;
-      const subStr  = `${dim2} ∈ {${g2.vals.slice(0, 2).join(', ')}${g2.vals.length > 2 ? '…' : ''}}`;
-      leaves.push({
-        id: g1.key + g2.key,
-        path: pathStr,
-        subPath: subStr,
-        loans,
-        metric: parseFloat(metric.toFixed(2)),
-        vsBaseline: parseFloat((metric - baseline).toFixed(2)),
-        tooLarge: rawLoans > maxLeaf,
-        splitDims: [dim1, dim2],
-      });
+  const cohorts = [];
+  let idx = 0;
+  valsA.forEach(a => valsB.forEach(b => valsC.forEach(c => {
+    const key = a + '|' + b + '|' + c;
+    const h = schHash(key + ':' + seedStr);
+    const pctOfPop = parseFloat((0.25 + ((h % 10000) / 10000) * 5.25).toFixed(2));
+    if (pctOfPop < minPct || pctOfPop > maxPct) return;
+    const riskDelta = (((h >> 4) % 100) - 50) * baseline * 0.014;
+    const metric = Math.max(0.1, baseline + riskDelta);
+    cohorts.push({
+      id: 'coh-' + (idx++),
+      values: { [dim1]: a, [dim2]: b, [dim3]: c },
+      label: `${a} · ${b} · ${c}`,
+      pctOfPop,
+      metric: parseFloat(metric.toFixed(2)),
+      vsBaseline: parseFloat((metric - baseline).toFixed(2)),
+      splitDims: [dim1, dim2, dim3],
     });
-  });
-  return leaves.sort((a, b) => b.metric - a.metric);
+  })));
+  return cohorts;
 }
 
 function signalTone(signal) {
@@ -119,8 +102,11 @@ const SuggestCohortsPanel = ({
   const [activeTab, setActiveTab]   = React.useState('mode1');
   const [computing, setComputing]   = React.useState(false);
   const [ready, setReady]           = React.useState(false);
-  const [minLeaf, setMinLeaf]       = React.useState(150);
-  const [maxLeaf, setMaxLeaf]       = React.useState(Math.round(totalLoans * 0.45));
+  const [minPct, setMinPct]         = React.useState(1);
+  const [maxPct, setMaxPct]         = React.useState(5);
+  // Sortable cohort table state
+  const [sortBy, setSortBy]         = React.useState('metric');
+  const [sortDir, setSortDir]       = React.useState('desc');
 
   React.useEffect(() => {
     if (!open) { setReady(false); return; }
@@ -137,9 +123,27 @@ const SuggestCohortsPanel = ({
     ready ? buildMode2(dims, portfolioBaseline, contextSeed) : [],
     [ready, dims, portfolioBaseline, contextSeed]);
 
-  const cartLeaves = React.useMemo(() =>
-    ready ? buildCartLeaves(dims, portfolioBaseline, contextSeed, minLeaf, maxLeaf, totalLoans) : [],
-    [ready, dims, portfolioBaseline, contextSeed, minLeaf, maxLeaf, totalLoans]);
+  const cohortsRaw = React.useMemo(() =>
+    ready ? buildCohorts(dims, portfolioBaseline, contextSeed, minPct, maxPct) : [],
+    [ready, dims, portfolioBaseline, contextSeed, minPct, maxPct]);
+
+  const cohorts = React.useMemo(() => {
+    const sorted = [...cohortsRaw];
+    const dir = sortDir === 'asc' ? 1 : -1;
+    sorted.sort((a, b) => {
+      if (sortBy === 'label')      return dir * a.label.localeCompare(b.label);
+      if (sortBy === 'pct')        return dir * (a.pctOfPop - b.pctOfPop);
+      if (sortBy === 'vsBaseline') return dir * (a.vsBaseline - b.vsBaseline);
+      return dir * (a.metric - b.metric);
+    });
+    return sorted;
+  }, [cohortsRaw, sortBy, sortDir]);
+
+  const toggleSort = (col) => {
+    if (sortBy === col) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
+    else { setSortBy(col); setSortDir('desc'); }
+  };
+  const sortArrow = (col) => sortBy === col ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '';
 
   if (!open) return null;
 
@@ -302,88 +306,83 @@ const SuggestCohortsPanel = ({
         </>
       )}
 
-      {/* ─── Mode 3: CART leaves ─── */}
+      {/* ─── Mode 3: cohorts list ─── */}
       {!computing && ready && activeTab === 'mode3' && (
         <>
           <div style={{ padding: '8px 14px 6px', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', borderBottom: '1px solid var(--ink-100)' }}>
             <span className="tm-muted" style={{ fontSize: 11 }}>
-              Single CART decision tree · 2 levels · splits on top-2 ranked dimensions.
+              Cross-product of top-3 ranked dimensions; cohorts filtered to fit the population bounds.
             </span>
             <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11 }}>
-              Min leaf:
-              <input type="number" min={50} max={maxLeaf - 50} step={50} value={minLeaf}
-                onChange={e => setMinLeaf(Math.max(50, Math.min(Number(e.target.value), maxLeaf - 50)))}
-                style={{ width: 68, padding: '2px 6px', borderRadius: 4, border: '1px solid var(--ink-200)', fontSize: 11 }} />
-              loans
+              Min %:
+              <input type="number" min={0.1} max={maxPct - 0.5} step={0.5} value={minPct}
+                onChange={e => setMinPct(Math.max(0.1, Math.min(Number(e.target.value), maxPct - 0.5)))}
+                style={{ width: 60, padding: '2px 6px', borderRadius: 4, border: '1px solid var(--ink-200)', fontSize: 11 }} />
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11 }}>
-              Max leaf:
-              <input type="number" min={minLeaf + 50} max={totalLoans} step={50} value={maxLeaf}
-                onChange={e => setMaxLeaf(Math.max(minLeaf + 50, Math.min(Number(e.target.value), totalLoans)))}
-                style={{ width: 68, padding: '2px 6px', borderRadius: 4, border: '1px solid var(--ink-200)', fontSize: 11 }} />
-              loans
+              Max %:
+              <input type="number" min={minPct + 0.5} max={50} step={0.5} value={maxPct}
+                onChange={e => setMaxPct(Math.max(minPct + 0.5, Math.min(Number(e.target.value), 50)))}
+                style={{ width: 60, padding: '2px 6px', borderRadius: 4, border: '1px solid var(--ink-200)', fontSize: 11 }} />
             </label>
+            <span className="tm-muted" style={{ fontSize: 10 }}>of population per cohort</span>
           </div>
-          {cartLeaves.length === 0 ? (
+          {cohorts.length === 0 ? (
             <div style={{ padding: '20px 14px', textAlign: 'center' }} className="tm-muted">
-              No leaves satisfy the population bounds. Try widening the min/max leaf range.
+              No cohorts fall within the {minPct}–{maxPct}% bounds. Try widening the range.
             </div>
           ) : (
             <>
               <div className="tm-muted" style={{ padding: '7px 14px 3px', fontSize: 11 }}>
-                {cartLeaves.length} leaves · ranked by {metricLabel.toLowerCase()} descending.
-                {higherIsBetter ? ' Top leaf has the highest recovery.' : ' Top leaf has the highest risk.'}
+                <strong>{cohorts.length} cohorts</strong> · cross-product of {cohortsRaw[0]?.splitDims.join(' × ')}.
+                Click any column header to sort. {higherIsBetter ? 'Worst-collecting cohorts surface at the top.' : 'Worst-performing cohorts surface at the top.'}
               </div>
-              <table className="tm-diff-table" style={{ margin: 0 }}>
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: 'left' }}>Leaf segment</th>
-                    <th style={{ textAlign: 'right' }}>Loans</th>
-                    <th style={{ textAlign: 'right' }}>{metricLabel}</th>
-                    <th style={{ textAlign: 'right' }}>vs Baseline</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {cartLeaves.map((leaf, i) => {
-                    const isWorst = !higherIsBetter && i === 0;
-                    const isBest  =  higherIsBetter && i === 0;
-                    return (
-                      <tr key={leaf.id}>
+              <div style={{ maxHeight: 420, overflowY: 'auto' }}>
+                <table className="tm-diff-table" style={{ margin: 0 }}>
+                  <thead style={{ position: 'sticky', top: 0, background: '#fff', zIndex: 1 }}>
+                    <tr>
+                      <th style={{ textAlign: 'left',  cursor: 'pointer' }} onClick={() => toggleSort('label')}>Cohort{sortArrow('label')}</th>
+                      <th style={{ textAlign: 'right', cursor: 'pointer' }} onClick={() => toggleSort('pct')}>% pop{sortArrow('pct')}</th>
+                      <th style={{ textAlign: 'right', cursor: 'pointer' }} onClick={() => toggleSort('metric')}>{metricLabel}{sortArrow('metric')}</th>
+                      <th style={{ textAlign: 'right', cursor: 'pointer' }} onClick={() => toggleSort('vsBaseline')}>vs Baseline{sortArrow('vsBaseline')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cohorts.map(c => (
+                      <tr key={c.id}>
                         <td className="tm-diff-table__name" style={{ fontSize: 11 }}>
-                          {(isWorst || isBest) && (
-                            <span style={{ fontSize: 9, fontWeight: 700, color: isWorst ? 'var(--bad-700)' : 'var(--good-700)', marginRight: 4 }}>
-                              {isWorst ? '▼' : '▲'}
-                            </span>
-                          )}
-                          <span style={{ fontWeight: 600 }}>{leaf.path}</span>
-                          <div className="tm-muted" style={{ fontSize: 10, marginTop: 1 }}>{leaf.subPath}</div>
+                          <span style={{ fontWeight: 600 }}>{c.label}</span>
                         </td>
-                        <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-                          {leaf.loans.toLocaleString()}
-                          {leaf.tooLarge && <div style={{ fontSize: 9, color: 'var(--warn-600)' }}>⚠ exceeds max</div>}
+                        <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11 }}>{c.pctOfPop.toFixed(1)}%</td>
+                        <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, color: (c.metric > portfolioBaseline) !== higherIsBetter ? 'var(--bad-700)' : 'var(--good-700)' }}>
+                          {fmt(c.metric)}{metricUnit}
                         </td>
-                        <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, color: (leaf.metric > portfolioBaseline) !== higherIsBetter ? 'var(--bad-700)' : 'var(--good-700)' }}>
-                          {fmt(leaf.metric)}{metricUnit}
-                        </td>
-                        <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11, color: deltaColor(leaf.vsBaseline, higherIsBetter) }}>
-                          {leaf.vsBaseline > 0 ? '+' : ''}{fmt(leaf.vsBaseline)}{metricUnit}
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <Button variant="outline" size="sm" onClick={() => onUseSuggestion && onUseSuggestion({ dims: leaf.splitDims, mode: 'mode3' })}>
-                            Use
-                          </Button>
+                        <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11, color: deltaColor(c.vsBaseline, higherIsBetter) }}>
+                          {c.vsBaseline > 0 ? '+' : ''}{fmt(c.vsBaseline)}{metricUnit}
                         </td>
                       </tr>
-                    );
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12, borderTop: '1px solid var(--ink-100)' }}>
+                <span className="tm-muted" style={{ fontSize: 11, flex: 1 }}>
+                  Use these cohorts as the segmentation scheme — Validate runs per-cohort metrics, then Finalise commits per-cohort rates.
+                </span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => onUseSuggestion && onUseSuggestion({
+                    mode: 'cohorts',
+                    splitDims: cohorts[0]?.splitDims || [],
+                    cohorts,
                   })}
-                </tbody>
-              </table>
+                >
+                  Use these {cohorts.length} cohorts →
+                </Button>
+              </div>
             </>
           )}
-          <div style={{ padding: '6px 14px', fontSize: 10 }} className="tm-muted">
-            "Use" applies the two split dimensions as the segmentation cut. Leaf boundaries are population-level estimates — recalculate after applying filters.
-          </div>
         </>
       )}
     </div>

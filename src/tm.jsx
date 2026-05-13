@@ -914,6 +914,9 @@ const TransitionMatrix = ({ onStep } = {}) => {
   const [calcBasis, setCalcBasis] = useState('portfolio');
   const [calcCuts, setCalcCuts] = useState(['Orig. Tenure']);
   const [calcMobApplies, setCalcMobApplies] = useState(false);
+  // Cohort scheme (when calcBasis='cohort') + auto-validate trigger
+  const [cohortSet, setCohortSet] = useState(null);
+  const [pendingAutoValidate, setPendingAutoValidate] = useState(false);
 
   // Compute state
   const [matrix, setMatrix] = useState(() => genMatrix(DEFAULT_BUCKETS.length, 0));
@@ -946,10 +949,12 @@ const TransitionMatrix = ({ onStep } = {}) => {
   const dodLabel = dodMode === 'standard' ? `DPD ≥ ${dodDays}d` : `${diffCut} · differential`;
   const mappedStatusCount = dodStatuses.length;
 
-  const tmSegments = useMemo(
-    () => buildTmSegments(filters, mobOn, mobBins, calcBasis, calcCuts, calcMobApplies),
-    [filters, mobOn, mobBins, calcBasis, calcCuts, calcMobApplies],
-  );
+  const tmSegments = useMemo(() => {
+    if (calcBasis === 'cohort' && cohortSet && cohortSet.length > 0) {
+      return cohortSet.map(c => ({ key: c.id, label: c.label, dimVals: c.values }));
+    }
+    return buildTmSegments(filters, mobOn, mobBins, calcBasis, calcCuts, calcMobApplies);
+  }, [filters, mobOn, mobBins, calcBasis, calcCuts, calcMobApplies, cohortSet]);
 
   const tmToSnapshotMonth = useMemo(
     () => tmAddMonthsYm(tmFromSnapshotMonth, transitionLag),
@@ -1032,6 +1037,14 @@ const TransitionMatrix = ({ onStep } = {}) => {
       setComputing(false);
     }, 1800);
   };
+
+  // Auto-validate after a Use action lands new segments/cohorts in state.
+  useEffect(() => {
+    if (!pendingAutoValidate) return;
+    setPendingAutoValidate(false);
+    runValidation(12);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAutoValidate, tmSegments]);
 
   return (
     <div className="tm">
@@ -1122,27 +1135,12 @@ const TransitionMatrix = ({ onStep } = {}) => {
                 onUseSuggestion={(s) => {
                   setCalcBasis('segment');
                   setCalcCuts(s.dims);
+                  setCohortSet(null);
                   setPdResults(null);
                   setValResults(null);
                   setSuggestOpen(false);
+                  setPendingAutoValidate(true);
                 }}
-                extraTabs={[{
-                  id: 'cure',
-                  label: 'Cure rate analysis',
-                  render: () => (
-                    <CureRatePanel
-                      dodDays={dodDays}
-                      onUseThreshold={(d) => { setDodDays(d); markDirty(); setSuggestOpen(false); }}
-                      onUseDifferential={({ dim, values }) => {
-                        setDodMode('differential');
-                        setDiffCut(dim);
-                        setDiffValues(values);
-                        markDirty();
-                        setSuggestOpen(false);
-                      }}
-                    />
-                  ),
-                }]}
               />
 
               <SuggestCohortsPanel
@@ -1156,11 +1154,18 @@ const TransitionMatrix = ({ onStep } = {}) => {
                 contextSeed={`tm:${tmFromSnapshotMonth}:${transitionLag}`}
                 totalLoans={4200}
                 onUseSuggestion={(s) => {
-                  setCalcBasis('segment');
-                  setCalcCuts(s.dims);
+                  if (s.mode === 'cohorts') {
+                    setCalcBasis('cohort');
+                    setCohortSet(s.cohorts);
+                  } else {
+                    setCalcBasis('segment');
+                    setCalcCuts(s.dims);
+                    setCohortSet(null);
+                  }
                   setPdResults(null);
                   setValResults(null);
                   setCohortsOpen(false);
+                  setPendingAutoValidate(true);
                 }}
               />
 
@@ -1297,9 +1302,6 @@ const TransitionMatrix = ({ onStep } = {}) => {
           <p className="tm-muted" style={{ marginBottom: 12 }}>
             Whatever is configured here becomes the standard definition of Default going forward.
             The transition matrix above includes Default as the absorbing state and recalculates on any change.
-            <span style={{ display: 'block', marginTop: 4, fontSize: 11 }}>
-              💡 Use <strong>✨ Suggest segments → Cure rate analysis</strong> in Phase 1 to see empirical cure rates per DPD band and a recommended threshold.
-            </span>
           </p>
 
           {/* Status mapper */}
@@ -1367,6 +1369,24 @@ const TransitionMatrix = ({ onStep } = {}) => {
               </div>
             )}
           </label>
+
+          <div style={{ height: 18 }} />
+          <div className="tm-sec-label">Cure rate analysis</div>
+          <p className="tm-muted" style={{ marginBottom: 10 }}>
+            Empirical cure rates per DPD band — % of loans returning to Current within 6 months. The recommended threshold is the first band where the cure rate drops below {10}%.
+          </p>
+          <div style={{ border: '1px solid var(--ink-150)', borderRadius: 6, overflow: 'hidden' }}>
+            <CureRatePanel
+              dodDays={dodDays}
+              onUseThreshold={(d) => { setDodDays(d); markDirty(); }}
+              onUseDifferential={({ dim, values }) => {
+                setDodMode('differential');
+                setDiffCut(dim);
+                setDiffValues(values);
+                markDirty();
+              }}
+            />
+          </div>
         </div>
       </section>
 
