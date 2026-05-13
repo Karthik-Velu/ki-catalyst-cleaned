@@ -1,4 +1,4 @@
-/* global React, Icon, Tag, Button, Toggle, Card, Note */
+/* global React, Icon, Tag, Button, Toggle, Card, Note, FilterBar */
 // ============ DPD Configuration ============
 
 const DpdConfig = ({ onStep } = {}) => {
@@ -30,6 +30,7 @@ const DpdConfig = ({ onStep } = {}) => {
 
   return (
     <>
+      <FilterBar pageId="lta-dpd-config" />
       <div className="strip">
         <div className="strip__item"><span className="strip__label">Allocation</span><span className="strip__value">{allocLabel}</span></div>
         <span className="strip__op">×</span>

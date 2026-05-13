@@ -1,4 +1,4 @@
-/* global React, Icon, Tag, Card, Banner, Tile, Button, DATA */
+/* global React, Icon, Tag, Card, Banner, Tile, Button, FilterBar, DATA */
 // ============ ECL Computation (M2-A8) ============
 // Culminating analytics screen — PD × LGD × EAD → ECL
 // Reuses tm-* CSS classes for visual consistency
@@ -185,6 +185,7 @@ const EclComputation = ({ onStep } = {}) => {
 
   return (
     <div className="tm">
+      <FilterBar pageId="lta-ecl" />
       {/* ---- strip ---- */}
       <div className="tm-strip">
         <div className="tm-strip__item"><div className="tm-strip__label">AUM</div><div className="tm-strip__value">{fmtKES(AUM)}</div></div>

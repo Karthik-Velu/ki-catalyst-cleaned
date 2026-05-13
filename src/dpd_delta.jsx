@@ -1,4 +1,4 @@
-/* global React, Icon, Tag, Button, Toggle, Tile, Card, Banner, Note, DATA */
+/* global React, Icon, Tag, Button, Toggle, Tile, Card, Banner, Note, FilterBar, DATA */
 // ============ DPD Delta Report — the centerpiece ============
 const { useState: useStateDelta, useRef, useEffect } = React;
 
@@ -92,6 +92,7 @@ const DpdDelta = ({ onStep } = {}) => {
 
   return (
     <>
+      <FilterBar pageId="lta-dpd-delta" />
       {/* Context strip */}
       <div className="strip">
         <div className="strip__item">

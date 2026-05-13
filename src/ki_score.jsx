@@ -1,4 +1,4 @@
-/* global React, Card, Banner, Button, Tag, Icon, Tile */
+/* global React, Card, Banner, Button, Tag, Icon, Tile, FilterBar */
 // ============ ki score ML PD (M2-A6) ============
 // Pre-built ML model PD path — 3-phase layout
 // Reuses tm-* CSS classes for visual consistency
@@ -329,6 +329,7 @@ const KiScoreML = () => {
 
   return (
     <div className="tm">
+      <FilterBar pageId="lta-ki-score" />
       {/* ---- strip ---- */}
       <div className="tm-strip">
         <div className="tm-strip__item"><div className="tm-strip__label">Source</div><div className="tm-strip__value">ki score ML</div></div>

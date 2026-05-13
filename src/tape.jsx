@@ -1,4 +1,4 @@
-/* global React, Icon, Tag, Card, Banner, Tile, DATA */
+/* global React, Icon, Tag, Card, Banner, Tile, FilterBar, DATA */
 // ============ Tape Summary ============
 
 const TapeSummary = () => {
@@ -9,6 +9,7 @@ const TapeSummary = () => {
 
   return (
     <>
+      <FilterBar pageId="lta-tape" />
       <div className="strip">
         <div className="strip__item"><span className="strip__label">Source file</span><span className="strip__value">kwanza_tape_2026-02-28.csv</span></div>
         <span className="strip__op">·</span>

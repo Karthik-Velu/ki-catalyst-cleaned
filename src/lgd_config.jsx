@@ -1,4 +1,4 @@
-/* global React, Card, Banner, Button, Tag, Icon, Tile, DATA, MultiSelect, SuggestSegmentsPanel, LGD_FILTER_DIMS, PORTFOLIO_DIMS */
+/* global React, Card, Banner, Button, Tag, Icon, Tile, FilterBar, DATA, MultiSelect, SuggestSegmentsPanel, LGD_FILTER_DIMS, PORTFOLIO_DIMS */
 // ============ LGD Configuration (M2-A7) ============
 // Recovery curves → Flat/Segmented LGD → Finalise
 // Reuses tm-* CSS classes for visual consistency
@@ -269,6 +269,7 @@ const LgdConfig = ({ onStep } = {}) => {
 
   return (
     <div className="tm">
+      <FilterBar pageId="lta-lgd" />
       {/* ---- strip ---- */}
       <div className="tm-strip">
         <div className="tm-strip__item"><div className="tm-strip__label">Recommended</div><div className="tm-strip__value">{RECOMMENDED_LGD}%</div></div>

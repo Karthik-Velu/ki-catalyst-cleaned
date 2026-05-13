@@ -682,7 +682,9 @@ window.computeDefaultBins = computeDefaultBins;
 // ============================================================
 // 3. VIEW PERSISTENCE (per-user, per-deal, in localStorage)
 // ============================================================
-const STORAGE_KEY = (dealId, userId) => `kc_views_${dealId}_${userId}`;
+const STORAGE_KEY  = (dealId, userId) => `kc_views_${dealId}_${userId}`;
+const GLOBAL_KEY   = (dealId, userId) => `kc_global_filters_${dealId}_${userId}`;
+const COLLAPSE_KEY = (dealId, userId, pageId) => `kc_filter_collapsed_${dealId}_${userId}_${pageId}`;
 const CURRENT_USER = 'karthik.velu';
 const CURRENT_DEAL = (typeof DATA !== 'undefined' && DATA.deal && DATA.deal.id) ? DATA.deal.id : 'KF-2024-087';
 
@@ -695,6 +697,30 @@ const loadViews = () => {
 
 const saveViews = (views) => {
   try { localStorage.setItem(STORAGE_KEY(CURRENT_DEAL, CURRENT_USER), JSON.stringify(views)); } catch {}
+};
+
+// ── Global filters: same set of filters applied across every page ──
+const loadGlobal = () => {
+  try {
+    const raw = localStorage.getItem(GLOBAL_KEY(CURRENT_DEAL, CURRENT_USER));
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+};
+
+const saveGlobal = (filters) => {
+  try { localStorage.setItem(GLOBAL_KEY(CURRENT_DEAL, CURRENT_USER), JSON.stringify(filters)); } catch {}
+  window.dispatchEvent(new CustomEvent('kc-global-filters-changed'));
+};
+
+const useGlobalFilters = () => {
+  const [g, setG] = useState(() => loadGlobal());
+  useEffect(() => {
+    const sync = () => setG(loadGlobal());
+    window.addEventListener('kc-global-filters-changed', sync);
+    window.addEventListener('storage', e => { if (e.key && e.key.startsWith('kc_global_filters_')) sync(); });
+    return () => window.removeEventListener('kc-global-filters-changed', sync);
+  }, []);
+  return [g, (next) => { saveGlobal(next); setG(next); }];
 };
 
 // ============================================================
@@ -1121,8 +1147,11 @@ const FieldPicker = ({ onPick, onClose, excludeIds = [] }) => {
 const FilterChip = ({ filter, onEdit, onRemove }) => {
   const f = getField(filter.fieldId);
   if (!f) return null;
+  const isGlobal = filter.scope === 'global';
   return (
-    <div className="fb-chip" onClick={onEdit}>
+    <div className={`fb-chip ${isGlobal ? 'fb-chip--global' : ''}`} onClick={onEdit}
+         title={isGlobal ? 'Applied to all pages' : 'Applied to this page only'}>
+      {isGlobal && <span className="fb-chip__pin" aria-label="global"><Icon name="pin" size={9} /></span>}
       <span className="fb-chip__label">{f.label}</span>
       <span className="fb-chip__value">{FilterChipSummary(filter)}</span>
       <button className="fb-chip__remove" onClick={e => { e.stopPropagation(); onRemove(); }} title="Remove filter">
@@ -1132,9 +1161,10 @@ const FilterChip = ({ filter, onEdit, onRemove }) => {
   );
 };
 
-const BinEditorPanel = ({ filter, onChange, onClose, onRemove }) => {
+const BinEditorPanel = ({ filter, onChange, onClose, onRemove, onScopeChange }) => {
   const f = getField(filter.fieldId);
   if (!f) return null;
+  const scope = filter.scope || 'page';
   return (
     <div className="fb-editor" onClick={e => e.stopPropagation()}>
       <div className="fb-editor__head">
@@ -1151,16 +1181,32 @@ const BinEditorPanel = ({ filter, onChange, onClose, onRemove }) => {
         <BinConfigurator field={f} filter={filter} onChange={onChange} />
       </div>
       <div className="fb-editor__foot">
-        <button className="fb-mini-btn fb-mini-btn--danger" onClick={onRemove}>
-          <Icon name="trash" size={11} /> Remove filter
-        </button>
-        <Button variant="primary" size="sm" onClick={onClose}>Done</Button>
+        <div className="fb-scope-toggle">
+          <span className="fb-scope-toggle__label">Apply to:</span>
+          <button type="button"
+            className={`fb-scope-toggle__opt ${scope === 'page' ? 'is-on' : ''}`}
+            onClick={() => onScopeChange('page')}>
+            This page only
+          </button>
+          <button type="button"
+            className={`fb-scope-toggle__opt ${scope === 'global' ? 'is-on' : ''}`}
+            onClick={() => onScopeChange('global')}>
+            <Icon name="pin" size={10} /> All pages
+          </button>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="fb-mini-btn fb-mini-btn--danger" onClick={onRemove}>
+            <Icon name="trash" size={11} /> Remove filter
+          </button>
+          <Button variant="primary" size="sm" onClick={onClose}>Done</Button>
+        </div>
       </div>
     </div>
   );
 };
 
-const ViewLibrary = ({ filters, onLoad, onClose }) => {
+// Inline dropdown selector for views — sits in the bar header.
+const ViewDropdown = ({ activeViewName, filters, onLoad, onClose }) => {
   const [views, setViews] = useState(() => loadViews());
   const [name, setName] = useState('');
   const saveCurrent = () => {
@@ -1173,33 +1219,31 @@ const ViewLibrary = ({ filters, onLoad, onClose }) => {
     setViews(next); saveViews(next);
   };
   return (
-    <div className="fb-viewlib" onClick={e => e.stopPropagation()}>
-      <div className="fb-viewlib__head">
-        <span><Icon name="bookmark" size={11} /> My saved views</span>
-        <button className="fb-editor__close" onClick={onClose}><Icon name="x" size={12} /></button>
-      </div>
-      <div className="fb-viewlib__save">
-        <input className="fb-viewlib__name" placeholder="Name this view…" value={name} onChange={e => setName(e.target.value)} />
-        <button className="fb-mini-btn fb-mini-btn--primary" disabled={!name.trim() || filters.length === 0} onClick={saveCurrent}>
-          Save current
+    <div className="fb-viewdrop" onClick={e => e.stopPropagation()}>
+      <div className="fb-viewdrop__list">
+        <button className={`fb-viewdrop__item ${activeViewName === 'Default' ? 'is-active' : ''}`}
+          onClick={() => { onLoad(null); onClose(); }}>
+          <Icon name="refresh" size={11} /> Default starter filters
         </button>
-      </div>
-      <div className="fb-viewlib__list">
-        {views.length === 0 && <div className="fb-empty-note">No saved views yet. Configure filters, name the view, then Save.</div>}
+        {views.length > 0 && <div className="fb-viewdrop__sep">SAVED</div>}
         {views.map(v => (
-          <div key={v.id} className="fb-viewlib__row">
-            <button className="fb-viewlib__name-btn" onClick={() => { onLoad(v.filters); onClose(); }}>
-              <Icon name="play" size={10} /> {v.name}
-              <span className="fb-viewlib__count">{v.filters.length} filter{v.filters.length !== 1 ? 's' : ''}</span>
+          <div key={v.id} className={`fb-viewdrop__row ${activeViewName === v.name ? 'is-active' : ''}`}>
+            <button className="fb-viewdrop__item" onClick={() => { onLoad(v); onClose(); }}>
+              <Icon name="bookmark" size={11} /> {v.name}
+              <span className="fb-viewdrop__count">{v.filters.length}</span>
             </button>
-            <button className="fb-mini-btn fb-mini-btn--danger" onClick={() => remove(v.id)} title="Delete view">
+            <button className="fb-viewdrop__del" onClick={() => remove(v.id)} title="Delete view">
               <Icon name="trash" size={10} />
             </button>
           </div>
         ))}
       </div>
-      <div className="fb-viewlib__foot">
-        <Icon name="info" size={10} /> Views are private to you on this deal — stored locally in your browser.
+      <div className="fb-viewdrop__save">
+        <input className="fb-viewdrop__name" placeholder="Save current as new view…" value={name} onChange={e => setName(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') saveCurrent(); }} />
+        <button className="fb-mini-btn fb-mini-btn--primary" disabled={!name.trim()} onClick={saveCurrent}>
+          Save
+        </button>
       </div>
     </div>
   );
@@ -1228,50 +1272,139 @@ const makeStarterFilters = () =>
 // pageId scopes initial filters; user-controlled state is shared via context-like pattern
 // (per-page useState is sufficient for the prototype).
 const FilterBar = ({ pageId = 'default', initialFilters = null, compact = false }) => {
-  const [filters, setFilters] = useState(
+  // Per-page filters (scope: 'page')
+  const [pageFilters, setPageFilters] = useState(
     () => (initialFilters && initialFilters.length > 0) ? initialFilters : makeStarterFilters()
   );
+  // Cross-page filters (scope: 'global') — stored in localStorage, synced everywhere
+  const [globalFilters, setGlobalFiltersState] = useGlobalFilters();
+  const globalArr = globalFilters || [];
+
   const [editingId, setEditingId] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [viewLibOpen, setViewLibOpen] = useState(false);
+  const [viewDropOpen, setViewDropOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem(COLLAPSE_KEY(CURRENT_DEAL, CURRENT_USER, pageId)) === '1'; }
+    catch { return false; }
+  });
+  const [activeViewName, setActiveViewName] = useState('Default');
   const containerRef = useRef(null);
+
+  const setCollapsedPersisted = (v) => {
+    setCollapsed(v);
+    try { localStorage.setItem(COLLAPSE_KEY(CURRENT_DEAL, CURRENT_USER, pageId), v ? '1' : '0'); } catch {}
+  };
+
+  // ── Merged view: global pinned filters first, then page filters ──
+  // De-dup by fieldId — if a field is global, it overrides any page-local one.
+  const filters = useMemo(() => {
+    const globalFieldIds = new Set(globalArr.map(f => f.fieldId));
+    const pageOnly = pageFilters.filter(f => !globalFieldIds.has(f.fieldId));
+    return [
+      ...globalArr.map(f => ({ ...f, scope: 'global' })),
+      ...pageOnly.map(f => ({ ...f, scope: 'page' })),
+    ];
+  }, [pageFilters, globalArr]);
 
   const addFilter = (field) => {
     const id = `flt-${Date.now()}`;
-    const filter = { id, fieldId: field.id };
-    setFilters(f => [...f, filter]);
+    const filter = { id, fieldId: field.id, scope: 'page' };
+    setPageFilters(f => [...f, filter]);
     setEditingId(id);
     setPickerOpen(false);
+    setActiveViewName('Custom');
   };
 
-  const updateFilter = (id, patch) =>
-    setFilters(fs => fs.map(f => f.id === id ? { ...f, ...patch } : f));
+  const updateFilter = (id, patch) => {
+    setActiveViewName(v => v === 'Default' ? 'Custom' : v);
+    // Find which list the filter lives in
+    const inGlobal = globalArr.some(f => f.id === id);
+    if (inGlobal) {
+      setGlobalFiltersState(globalArr.map(f => f.id === id ? { ...f, ...patch } : f));
+    } else {
+      setPageFilters(fs => fs.map(f => f.id === id ? { ...f, ...patch } : f));
+    }
+  };
+
+  const setFilterScope = (id, scope) => {
+    setActiveViewName(v => v === 'Default' ? 'Custom' : v);
+    const inGlobal = globalArr.some(f => f.id === id);
+    const inPage   = pageFilters.some(f => f.id === id);
+    if (scope === 'global' && inPage) {
+      const moved = pageFilters.find(f => f.id === id);
+      setPageFilters(fs => fs.filter(f => f.id !== id));
+      setGlobalFiltersState([...(globalArr.filter(f => f.fieldId !== moved.fieldId)), { ...moved, scope: 'global' }]);
+    } else if (scope === 'page' && inGlobal) {
+      const moved = globalArr.find(f => f.id === id);
+      setGlobalFiltersState(globalArr.filter(f => f.id !== id));
+      setPageFilters(fs => [...fs.filter(f => f.fieldId !== moved.fieldId), { ...moved, scope: 'page' }]);
+    }
+  };
 
   const removeFilter = (id) => {
-    setFilters(fs => fs.filter(f => f.id !== id));
+    setActiveViewName(v => v === 'Default' ? 'Custom' : v);
+    const inGlobal = globalArr.some(f => f.id === id);
+    if (inGlobal) setGlobalFiltersState(globalArr.filter(f => f.id !== id));
+    else setPageFilters(fs => fs.filter(f => f.id !== id));
     if (editingId === id) setEditingId(null);
+  };
+
+  const loadView = (view) => {
+    if (!view) {
+      setPageFilters(makeStarterFilters());
+      setActiveViewName('Default');
+    } else {
+      setPageFilters(view.filters.map((x, i) => ({ ...x, id: `flt-${Date.now()}-${i}`, scope: 'page' })));
+      setActiveViewName(view.name);
+    }
   };
 
   const editing = filters.find(f => f.id === editingId);
 
   // Close popovers on outside click
   useEffect(() => {
-    if (!editingId && !pickerOpen && !viewLibOpen) return;
+    if (!editingId && !pickerOpen && !viewDropOpen) return;
     const onDown = (e) => {
       if (containerRef.current && !containerRef.current.contains(e.target)) {
-        setEditingId(null); setPickerOpen(false); setViewLibOpen(false);
+        setEditingId(null); setPickerOpen(false); setViewDropOpen(false);
       }
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-  }, [editingId, pickerOpen, viewLibOpen]);
+  }, [editingId, pickerOpen, viewDropOpen]);
+
+  const globalCount = globalArr.length;
+
+  if (collapsed) {
+    return (
+      <div className={`fb-bar fb-bar--collapsed ${compact ? 'fb-bar--compact' : ''}`} ref={containerRef}>
+        <button className="fb-bar__expand" onClick={() => setCollapsedPersisted(false)} title="Show filters">
+          <Icon name="chevron-down" size={12} />
+          <span className="fb-bar__label"><Icon name="filter" size={12} /> Filters</span>
+          <span className="fb-bar__collapsed-summary">
+            {filters.length} active
+            {globalCount > 0 && <span className="fb-bar__collapsed-pin"> · <Icon name="pin" size={9} /> {globalCount} global</span>}
+            {activeViewName !== 'Custom' && <span className="fb-bar__collapsed-view"> · {activeViewName}</span>}
+          </span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className={`fb-bar ${compact ? 'fb-bar--compact' : ''}`} ref={containerRef}>
       <div className="fb-bar__main">
+        <button className="fb-bar__collapse-btn" onClick={() => setCollapsedPersisted(true)} title="Hide filters">
+          <Icon name="chevron-up" size={11} />
+        </button>
         <div className="fb-bar__label">
           <Icon name="filter" size={12} /> Filters
         </div>
+        <button className="fb-bar__view-select" onClick={() => { setViewDropOpen(o => !o); setEditingId(null); setPickerOpen(false); }}>
+          <Icon name="bookmark" size={11} />
+          <span>{activeViewName}</span>
+          <Icon name="chevron-down" size={10} />
+        </button>
         <div className="fb-bar__chips">
           {filters.length === 0 && (
             <span className="fb-bar__placeholder">No filters — showing all loans</span>
@@ -1280,23 +1413,25 @@ const FilterBar = ({ pageId = 'default', initialFilters = null, compact = false 
             <FilterChip
               key={f.id}
               filter={f}
-              onEdit={() => { setEditingId(f.id); setPickerOpen(false); setViewLibOpen(false); }}
+              onEdit={() => { setEditingId(f.id); setPickerOpen(false); setViewDropOpen(false); }}
               onRemove={() => removeFilter(f.id)}
             />
           ))}
           <button
             className="fb-bar__add"
-            onClick={() => { setPickerOpen(o => !o); setEditingId(null); setViewLibOpen(false); }}
+            onClick={() => { setPickerOpen(o => !o); setEditingId(null); setViewDropOpen(false); }}
           >
             <Icon name="plus" size={11} /> Add filter
           </button>
         </div>
         <div className="fb-bar__right">
-          <button className="fb-bar__view-btn" onClick={() => { setViewLibOpen(o => !o); setEditingId(null); setPickerOpen(false); }}>
-            <Icon name="bookmark" size={11} /> Views
-          </button>
           {filters.length > 0 && (
-            <button className="fb-bar__clear" onClick={() => { setFilters([]); setEditingId(null); }}>
+            <button className="fb-bar__clear" onClick={() => {
+              setPageFilters([]);
+              setGlobalFiltersState([]);
+              setEditingId(null);
+              setActiveViewName('Custom');
+            }}>
               Clear all
             </button>
           )}
@@ -1314,15 +1449,17 @@ const FilterBar = ({ pageId = 'default', initialFilters = null, compact = false 
         <BinEditorPanel
           filter={editing}
           onChange={(patch) => updateFilter(editing.id, patch)}
+          onScopeChange={(s) => setFilterScope(editing.id, s)}
           onClose={() => setEditingId(null)}
           onRemove={() => removeFilter(editing.id)}
         />
       )}
-      {viewLibOpen && (
-        <ViewLibrary
-          filters={filters}
-          onLoad={(f) => setFilters(f.map((x, i) => ({ ...x, id: `flt-${Date.now()}-${i}` })))}
-          onClose={() => setViewLibOpen(false)}
+      {viewDropOpen && (
+        <ViewDropdown
+          activeViewName={activeViewName}
+          filters={pageFilters}
+          onLoad={loadView}
+          onClose={() => setViewDropOpen(false)}
         />
       )}
     </div>

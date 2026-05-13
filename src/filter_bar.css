@@ -25,6 +25,38 @@
   font-size: 12px; color: var(--ink-300, #9ca3af); font-style: italic;
 }
 .fb-bar__right { display: flex; gap: 6px; margin-left: auto; }
+.fb-bar--collapsed { padding: 4px 10px; }
+.fb-bar__expand {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; border: none; background: transparent;
+  padding: 4px 2px; cursor: pointer; text-align: left;
+  color: var(--ink-700);
+}
+.fb-bar__expand:hover { color: var(--ink-900); }
+.fb-bar__collapsed-summary {
+  font-size: 11.5px; color: var(--ink-500);
+}
+.fb-bar__collapsed-pin,
+.fb-bar__collapsed-view { display: inline-flex; align-items: center; gap: 3px; }
+
+.fb-bar__collapse-btn {
+  border: none; background: transparent; cursor: pointer;
+  padding: 2px 4px; color: var(--ink-400, #9ca3af); border-radius: 4px;
+  display: inline-flex; align-items: center;
+}
+.fb-bar__collapse-btn:hover { background: var(--bg-elev-2, #f3f4f6); color: var(--ink-700); }
+
+.fb-bar__view-select {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; font-weight: 500;
+  padding: 4px 8px; border-radius: 6px;
+  border: 1px solid var(--line-200, #e5e7eb);
+  background: #fff; color: var(--ink-800);
+  cursor: pointer;
+  margin-right: 4px;
+}
+.fb-bar__view-select:hover { background: var(--bg-elev-2, #f3f4f6); border-color: var(--ink-400); }
+
 .fb-bar__view-btn,
 .fb-bar__clear,
 .fb-bar__add {
@@ -67,6 +99,84 @@
   margin-left: 1px;
 }
 .fb-chip__remove:hover { color: var(--bad-600, #b91c1c); background: #fee2e2; }
+
+.fb-chip--global {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.fb-chip--global:hover { border-color: #2563eb; background: #fff; }
+.fb-chip--global .fb-chip__label { color: #1d4ed8; }
+.fb-chip__pin {
+  display: inline-flex; align-items: center; color: #2563eb;
+  margin-right: -2px;
+}
+
+/* ─── Scope toggle in editor footer ─── */
+.fb-scope-toggle {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11px;
+}
+.fb-scope-toggle__label {
+  text-transform: uppercase; letter-spacing: 0.04em;
+  font-size: 10px; font-weight: 600; color: var(--ink-500);
+  margin-right: 6px;
+}
+.fb-scope-toggle__opt {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 11px; padding: 3px 8px; border-radius: 5px;
+  border: 1px solid var(--line-200); background: #fff;
+  cursor: pointer; color: var(--ink-700);
+}
+.fb-scope-toggle__opt:hover { background: var(--bg-elev-2); }
+.fb-scope-toggle__opt.is-on {
+  background: #dbeafe; color: #1d4ed8; border-color: #93c5fd;
+}
+
+/* ─── View dropdown ─── */
+.fb-viewdrop {
+  position: absolute; z-index: 30;
+  top: calc(100% + 6px); left: 90px;
+  width: 320px;
+  background: #fff; border: 1px solid var(--line-200);
+  border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.10);
+  display: flex; flex-direction: column;
+}
+.fb-viewdrop__list { padding: 4px; max-height: 280px; overflow-y: auto; }
+.fb-viewdrop__sep {
+  font-size: 9.5px; font-weight: 600; letter-spacing: 0.06em;
+  color: var(--ink-400); padding: 8px 8px 4px; text-transform: uppercase;
+}
+.fb-viewdrop__row {
+  display: flex; align-items: center; gap: 4px;
+  border-radius: 5px;
+}
+.fb-viewdrop__row:hover { background: var(--bg-elev-2); }
+.fb-viewdrop__row.is-active,
+.fb-viewdrop__item.is-active { background: #fef3c7; }
+.fb-viewdrop__item {
+  flex: 1; display: flex; align-items: center; gap: 6px;
+  font-size: 12px; text-align: left;
+  border: none; background: transparent; cursor: pointer;
+  padding: 5px 8px; border-radius: 5px; color: var(--ink-800);
+}
+.fb-viewdrop__item:hover { background: var(--bg-elev-2); }
+.fb-viewdrop__count {
+  font-family: var(--font-mono); font-size: 10px; color: var(--ink-500);
+  margin-left: auto;
+}
+.fb-viewdrop__del {
+  border: none; background: transparent; cursor: pointer;
+  padding: 4px; color: var(--ink-400); border-radius: 4px;
+}
+.fb-viewdrop__del:hover { color: var(--bad-600); background: #fee2e2; }
+.fb-viewdrop__save {
+  display: flex; gap: 4px; padding: 6px 8px;
+  border-top: 1px solid var(--line-100);
+}
+.fb-viewdrop__name {
+  flex: 1; font-size: 11.5px; padding: 4px 6px;
+  border: 1px solid var(--line-200); border-radius: 4px;
+}
 
 /* ─── Field picker popover ─── */
 .fb-picker {
