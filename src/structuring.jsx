@@ -60,9 +60,20 @@ function runWaterfallEngine(cfg) {
     structureMode, revolvingStart, revolvingEnd,
     replenishmentMode, replenishmentPct, replenishmentFixed,
     cashTrap,
+    conventions = { paymentFrequency: 'Monthly', dayCount: 'Act/365', collectionLagDays: 0, firstPaymentDate: null },
     lossMult = 1.0, cprPct = 0, haircutBps = 0, timing = 'Uniform',
     shockMonth = null, shockPct = 0,
   } = cfg;
+  // ─ Convention factors ─
+  // Day count: Act/360 and 30/360 accrue ~1.39% more interest per period than
+  // Act/365 (12 monthly periods × 30 days = 360 vs 365). We approximate by
+  // scaling the monthly rate.
+  const dayCountFactor = conventions.dayCount === 'Act/360' || conventions.dayCount === '30/360' ? 365 / 360 : 1.0;
+  // Payment frequency: tranches accrue monthly but only pay on these months.
+  const paymentsPerYear = conventions.paymentFrequency === 'Quarterly' ? 4 : conventions.paymentFrequency === 'Annual' ? 1 : 12;
+  const payEveryNMonths = 12 / paymentsPerYear;
+  // Collection lag: cash from period t is available in period t + lagMonths.
+  const lagMonths = Math.max(0, Math.ceil((conventions.collectionLagDays || 0) / 30));
   const trancheState = tranches.map(t => ({
     ...t,
     notionalM: pool.outstandingM * (t.sizePct / 100),
@@ -78,15 +89,29 @@ function runWaterfallEngine(cfg) {
   let trapEvents = 0;
   const monthlyECL = (pool.eclRate / 100) / 12 * lossMult;
   const monthlyCPR = cprPct > 0 ? (1 - Math.pow(1 - cprPct / 100, 1/12)) : 0;
-  const haircut = 1 + (haircutBps / 10000);
-  const monthlyYield = (pool.wacAnnual / 100 / 12) * haircut;
+  // haircutBps reduces WAC: positive = yield cut (stress); negative = yield uplift.
+  const haircut = 1 - (haircutBps / 10000);
+  // Apply day-count factor to pool yield accrual.
+  const monthlyYield = (pool.wacAnnual / 100 / 12) * haircut * dayCountFactor;
   const initialNotes = trancheState.filter(t => t.type !== 'Junior' || juniorForm === 'Subordinated Note').reduce((s,t) => s + t.initialM, 0);
   const tenor = Math.max(...tranches.map(t => t.tenorMonths), 24);
-  const totalMonths = Math.min(48, tenor + 6);
+  // Run engine to natural deal-life; safety cap at 50 years to prevent runaway.
+  const totalMonths = Math.min(600, tenor + 6);
   const periods = [];
+  // Collection lag queue: incoming collections by raw month before lag offset.
+  // Each period reads from this buffer at index (m - 1 - lagMonths), so the
+  // first `lagMonths` periods have no cash available.
+  const collQueue = [];
 
-  // Originator upfront cashflow (advance disbursed in)
-  const originatorCashflows = [{ month: 0, amount: pool.outstandingM * (1 - ocPct / 100) - pool.outstandingM }];
+  // ─ Originator upfront cashflow ─
+  // Originator transfers the loan book (worth `pool.outstandingM`).
+  // Originator receives cash from external investors equal to the sum of
+  // non-retained tranche notionals (those tranches that were actually sold).
+  // Retained tranches generate periodic cashflows to originator below.
+  const externalNotesM = trancheState
+    .filter(t => !t.retained && (t.type !== 'Junior' || juniorForm === 'Subordinated Note'))
+    .reduce((s, t) => s + t.initialM, 0);
+  const originatorCashflows = [{ month: 0, amount: externalNotesM - pool.outstandingM }];
 
   for (let m = 1; m <= totalMonths; m++) {
     const isRevolving = structureMode === 'revolving' && m >= revolvingStart && m <= revolvingEnd;
@@ -101,7 +126,12 @@ function runWaterfallEngine(cfg) {
     let lossesM = poolBalanceM * monthlyECL * timingF;
     if (shockMonth && m === shockMonth) lossesM += poolBalanceM * (shockPct / 100);
     const prepayM = poolBalanceM * monthlyCPR;
-    const netColl = Math.max(0, schedInt + schedPr + prepayM - lossesM);
+    const grossCollectionThisMonth = Math.max(0, schedInt + schedPr + prepayM - lossesM);
+    // Collection lag: cash from period t arrives in period t + lagMonths.
+    collQueue.push(grossCollectionThisMonth);
+    const netColl = lagMonths === 0
+      ? grossCollectionThisMonth
+      : (m > lagMonths ? collQueue[m - 1 - lagMonths] : 0);
     cumLossesM += lossesM;
 
     let cash = netColl;
@@ -129,23 +159,39 @@ function runWaterfallEngine(cfg) {
           }
           return t;
         }
-        case 'sr_interest': { const x = trancheState.find(t=>t.type==='Senior'); return x ? x.notionalM * (x.couponPa/100/12) : 0; }
-        case 'mz_interest': { const x = trancheState.find(t=>t.type==='Mezzanine'); return x ? x.notionalM * (x.couponPa/100/12) : 0; }
+        case 'sr_interest': {
+          const x = trancheState.find(t=>t.type==='Senior'); if (!x) return 0;
+          // Accrue every month, but pay only on payment-frequency months.
+          if (m % payEveryNMonths !== 0) return 0;
+          return x.notionalM * (x.couponPa/100) * dayCountFactor * (payEveryNMonths / 12);
+        }
+        case 'mz_interest': {
+          const x = trancheState.find(t=>t.type==='Mezzanine'); if (!x) return 0;
+          if (m % payEveryNMonths !== 0) return 0;
+          return x.notionalM * (x.couponPa/100) * dayCountFactor * (payEveryNMonths / 12);
+        }
         case 'sr_principal': {
           const x = trancheState.find(t=>t.type==='Senior'); if (!x) return 0;
           if (x.repayment === 'Bullet') return m === x.tenorMonths ? x.notionalM : 0;
-          return x.notionalM / Math.max(1, x.tenorMonths - (m - 1));
+          if (m % payEveryNMonths !== 0) return 0;
+          // Periodic amortising chunk based on payment frequency
+          const periodsRemaining = Math.max(1, Math.ceil((x.tenorMonths - (m - payEveryNMonths)) / payEveryNMonths));
+          return x.notionalM / periodsRemaining;
         }
         case 'mz_principal': {
           const x = trancheState.find(t=>t.type==='Mezzanine'); if (!x) return 0;
           if (x.repayment === 'Bullet') return m === x.tenorMonths ? x.notionalM : 0;
-          return x.notionalM / Math.max(1, x.tenorMonths - (m - 1));
+          if (m % payEveryNMonths !== 0) return 0;
+          const periodsRemaining = Math.max(1, Math.ceil((x.tenorMonths - (m - payEveryNMonths)) / payEveryNMonths));
+          return x.notionalM / periodsRemaining;
         }
         case 'jr_principal': {
           if (juniorForm !== 'Subordinated Note') return 0;
           const x = trancheState.find(t=>t.type==='Junior'); if (!x) return 0;
           if (x.repayment === 'Bullet') return m === x.tenorMonths ? x.notionalM : 0;
-          return x.notionalM / Math.max(1, x.tenorMonths - (m - 1));
+          if (m % payEveryNMonths !== 0) return 0;
+          const periodsRemaining = Math.max(1, Math.ceil((x.tenorMonths - (m - payEveryNMonths)) / payEveryNMonths));
+          return x.notionalM / periodsRemaining;
         }
         case 'reserve_topup': {
           if (!eisEnabled) return 0;
@@ -208,11 +254,16 @@ function runWaterfallEngine(cfg) {
     if (trancheState.every(x => x.notionalM < 0.01) && m > 12) break;
   }
 
-  // Originator: + servicer fees + junior interest + junior principal returns
-  const jrTranche = trancheState.find(t => t.type === 'Junior');
-  if (jrTranche && jrTranche.retained) {
-    cumOriginatorM += jrTranche.cumIntPaidM + jrTranche.cumPrPaidM;
-    for (const cf of jrTranche.cashflowsM) {
+  // Originator: fold in cashflows from EVERY retained tranche.
+  // Real-world semantics: originator self-funded the retained slice (so the
+  // upfront cash advance above already excludes it) and receives that
+  // tranche's coupon + principal each period like any noteholder.
+  for (const tx of trancheState) {
+    if (!tx.retained) continue;
+    // Junior in non-Subordinated-Note forms doesn't produce note cashflows.
+    if (tx.type === 'Junior' && juniorForm !== 'Subordinated Note') continue;
+    cumOriginatorM += tx.cumIntPaidM + tx.cumPrPaidM;
+    for (const cf of tx.cashflowsM) {
       if (cf.month > 0) originatorCashflows.push({ month: cf.month, amount: cf.amount });
     }
   }
@@ -250,14 +301,18 @@ function runTermLoanEngine(cfg) {
   const {
     pool, loanAmountM, advanceRate, couponPa, tenorMonths, repaymentType,
     acrFloor, costOfFundsPa,
+    dayCount = 'Act/365',
     lossMult = 1.0, cprPct = 0, haircutBps = 0, timing = 'Uniform',
     shockMonth = null, shockPct = 0,
   } = cfg;
+  // Day count: Act/360 and 30/360 accrue ~1.39% more interest per period.
+  const dayCountFactor = dayCount === 'Act/360' || dayCount === '30/360' ? 365 / 360 : 1.0;
   const monthlyECL = (pool.eclRate / 100) / 12 * lossMult;
   const monthlyCPR = cprPct > 0 ? (1 - Math.pow(1 - cprPct / 100, 1/12)) : 0;
-  const haircut = 1 + (haircutBps / 10000);
-  const poolMonthlyYield = (pool.wacAnnual / 100 / 12) * haircut;
-  const loanMonthlyRate = couponPa / 100 / 12;
+  // haircutBps reduces WAC: positive = yield cut (stress); negative = yield uplift.
+  const haircut = 1 - (haircutBps / 10000);
+  const poolMonthlyYield = (pool.wacAnnual / 100 / 12) * haircut * dayCountFactor;
+  const loanMonthlyRate = (couponPa / 100 / 12) * dayCountFactor;
   let loanBalanceM = loanAmountM;
   let poolBalanceM = pool.outstandingM;
   const lenderCashflows = [{ month: 0, amount: -loanAmountM }];
@@ -553,6 +608,7 @@ const Structuring = ({ currency = 'KES' }) => {
       replenishmentPct: revolving.replenishmentPct,
       replenishmentFixed: revolving.replenishmentFixed,
       cashTrap,
+      conventions,
       ...scenarioOverlay,
     };
   };
@@ -812,7 +868,7 @@ function StructureScreen(props) {
   const ro = locked;
   const updateT = (i, patch) => setTranches(tranches.map((t, j) => i === j ? { ...t, ...patch } : t));
   const removeT = (i) => tranches.length > 1 && setTranches(tranches.filter((_, j) => j !== i));
-  const addT = () => tranches.length < 5 && setTranches([...tranches, { id: 'cu' + Date.now(), name: 'Custom', type: 'Custom', sizePct: 0, couponPa: 12, tenorMonths: 24, repayment: 'Amortising', retained: false, ratingTarget: '' }]);
+  const addT = () => tranches.length < 5 && setTranches([...tranches, { id: 'cu' + Date.now(), name: 'Custom', type: 'Custom', sizePct: 0, couponPa: 12, tenorMonths: 24, repayment: 'Amortising', retained: false }]);
   const moveT = (i, dir) => {
     const j = i + dir;
     if (j < 0 || j >= tranches.length) return;
@@ -935,7 +991,6 @@ function StructureScreen(props) {
               <th>Tenor (m)</th>
               <th>Repayment</th>
               <th>Retained</th>
-              <th>Rating target</th>
               <th></th>
             </tr>
           </thead>
@@ -959,7 +1014,6 @@ function StructureScreen(props) {
                   </select>
                 </td>
                 <td><label className="tt-check"><input type="checkbox" checked={!!t.retained} disabled={ro} onChange={e => updateT(i, { retained: e.target.checked })} /></label></td>
-                <td><input className="tt-input" type="text" value={t.ratingTarget || ''} disabled={ro || t.type !== 'Senior'} onChange={e => updateT(i, { ratingTarget: e.target.value })} placeholder={t.type === 'Senior' ? 'AA' : '—'} /></td>
                 <td><button className="tt-icon-btn" disabled={ro || tranches.length === 1} onClick={() => removeT(i)} title="Remove tranche">×</button></td>
               </tr>
             ))}
@@ -1597,7 +1651,9 @@ function TermLoanScreen(props) {
     pool, loanAmountM: termLoan.loanAmountM, advanceRate: termLoan.advanceRate,
     couponPa: termLoan.couponPa, tenorMonths: termLoan.tenorMonths,
     repaymentType: termLoan.repaymentType, acrFloor: termLoan.acrFloor,
-    costOfFundsPa: termLoan.costOfFundsPa, ...overlay,
+    costOfFundsPa: termLoan.costOfFundsPa,
+    dayCount: termLoan.dayCount,
+    ...overlay,
   });
   const engineByScenario = React.useMemo(() => {
     const out = {};

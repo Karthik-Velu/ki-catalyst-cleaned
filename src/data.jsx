@@ -533,8 +533,8 @@ const DATA = {
     // ─── Scenario presets ───
     scenarioPresets: [
       { id: 'base',    label: 'Base',          lossMult: 1.0, cprPct: 0,  haircutBps: 0,    timing: 'Uniform', shockMonth: null, shockPct: 0,  builtin: true },
-      { id: 'mild',    label: 'Mild stress',   lossMult: 1.5, cprPct: 5,  haircutBps: -50,  timing: 'Front',   shockMonth: null, shockPct: 0,  builtin: true },
-      { id: 'severe',  label: 'Severe stress', lossMult: 2.5, cprPct: 10, haircutBps: -150, timing: 'Front',   shockMonth: 6,    shockPct: 20, builtin: true },
+      { id: 'mild',    label: 'Mild stress',   lossMult: 1.5, cprPct: 5,  haircutBps: 50,   timing: 'Front',   shockMonth: null, shockPct: 0,  builtin: true },
+      { id: 'severe',  label: 'Severe stress', lossMult: 2.5, cprPct: 10, haircutBps: 150,  timing: 'Front',   shockMonth: 6,    shockPct: 20, builtin: true },
     ],
 
     // ─── Term Loan defaults ───
