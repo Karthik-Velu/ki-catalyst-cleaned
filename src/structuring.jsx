@@ -53,6 +53,38 @@ function computeIRR(cashflows) {
 }
 
 // ============ Waterfall computation engine ============
+// ─ NPV at an annual discount rate ─
+// Discounts a cashflow stream at the supplied annual rate, monthly compounded.
+// Pass cashflows as [{ month, amount }]; month=0 entries are not discounted.
+function computeNPV(cashflows, annualRate) {
+  if (!cashflows || cashflows.length === 0 || annualRate == null) return null;
+  const monthlyRate = annualRate / 100 / 12;
+  return cashflows.reduce((s, cf) => s + cf.amount / Math.pow(1 + monthlyRate, cf.month || 0), 0);
+}
+
+// ─ Break-even loss multiple per tranche ─
+// Binary search on lossMult; finds the smallest multiplier at which the
+// tranche's realised IRR is ≤ 0 (i.e. tranche loses money).
+// Returns the break-even multiplier OR null if tranche stays positive at 10×.
+function runBreakeven(baseCfg, trancheType, baseEngine) {
+  // Quick check: if base IRR already ≤ 0, break-even is < 1.0.
+  const baseTr = baseEngine?.tranches?.find(t => t.type === trancheType);
+  if (!baseTr || baseTr.irr == null) return null;
+  if (baseTr.irr <= 0) return 1.0;
+
+  let lo = 1.0, hi = 10.0;
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    const result = runWaterfallEngine({ ...baseCfg, lossMult: mid });
+    const tr = result.tranches.find(t => t.type === trancheType);
+    const irr = tr?.irr;
+    if (irr == null || irr <= 0) hi = mid;
+    else lo = mid;
+    if (hi - lo < 0.05) break;
+  }
+  return parseFloat(((lo + hi) / 2).toFixed(2));
+}
+
 // ─ Eligibility tightness ─
 // Counts active conditions in the eligibility rule set. Tighter rules =
 // lower-ECL / higher-quality replenishment pool.
@@ -875,6 +907,7 @@ const Structuring = ({ currency = 'KES' }) => {
     costOfFundsPa={costOfFundsPa} setCostOfFundsPa={setCostOfFundsPa}
     tranches={tranches} ocPct={ocPct} juniorForm={juniorForm} eisRate={eisRate} reserveFloor={reserveFloor} ocTrigger={ocTrigger}
     pool={partC.pool} weightedCoupon={weightedCoupon} spreadOverWAC={spreadOverWAC}
+    buildEngineConfig={buildEngineConfig}
     onLock={() => { setLocked(true); showToast('Structure locked'); }}
     onCopyKPIs={() => {
       const e = engineByScenario.base;
@@ -1542,46 +1575,35 @@ function EconomicsScreen(props) {
     tranches, ocPct, juniorForm, eisRate, reserveFloor, ocTrigger,
     pool, weightedCoupon, spreadOverWAC,
     onLock, onBack, showToast,
+    buildEngineConfig,
   } = props;
   const ro = locked;
 
-  // Compute break-even loss multiple per tranche (iterative)
+  // Compute break-even loss multiple per tranche using the ACTUAL configured
+  // structure (not simplified defaults). For each tranche, binary search on
+  // lossMult until tranche IRR ≤ 0. Iterates from base scenario (lossMult=1.0).
   const breakEven = React.useMemo(() => {
     const out = {};
-    const types = ['Senior', 'Mezzanine'];
+    if (!buildEngineConfig || !engineByScenario?.base) return out;
+    const baseCfg = buildEngineConfig();
+    const types = ['Senior', 'Mezzanine', 'Junior'];
     for (const type of types) {
-      let lo = 1.0, hi = 10.0, last = null;
-      for (let iter = 0; iter < 12; iter++) {
-        const mid = (lo + hi) / 2;
-        const e = runWaterfallEngine({
-          pool, tranches, ocPct, ocTrigger, juniorForm,
-          eisEnabled: true, reserveFloor, eisRate,
-          expenses: partC.defaultExpenses, // fallback for iterate
-          priorityRevolving: partC.defaultRevolvingPriority,
-          priorityAmortising: partC.defaultAmortisingPriority,
-          structureMode: 'static',
-          revolvingStart: 1, revolvingEnd: 1,
-          replenishmentMode: 'pct_principal', replenishmentPct: 0,
-          replenishmentFixed: 0,
-          cashTrap: partC.defaultCashTrap,
-          lossMult: mid,
-        });
-        const tr = e.tranches.find(t => t.type === type);
-        const irr = tr?.irr;
-        last = mid;
-        if (irr == null || irr <= 0.0001) hi = mid; else lo = mid;
+      const mult = runBreakeven(baseCfg, type, engineByScenario.base);
+      if (mult != null) {
+        out[type] = { mult, lossPct: pool.eclRate * mult };
       }
-      out[type] = { mult: last, lossPct: pool.eclRate * last };
     }
     return out;
-  }, [pool, tranches, ocPct, juniorForm, ocTrigger, eisRate, reserveFloor]);
+  }, [buildEngineConfig, engineByScenario, pool.eclRate]);
 
   // Originator economics
   const e = activeEngine;
-  const upfrontM = pool.outstandingM * (1 - ocPct / 100); // proceeds to originator
+  const upfrontM = pool.outstandingM * (1 - ocPct / 100); // gross proceeds to originator
   const totalOrigM = upfrontM + e.cumOriginatorM + e.cumServicerM;
-  const monthlyDiscount = (costOfFundsPa / 100) / 12;
-  const originatorNPV = (e.originatorCashflows || []).reduce((s, cf) => s + cf.amount / Math.pow(1 + monthlyDiscount, cf.month), 0) + upfrontM;
+  // NPV: discount the entire originator cashflow stream at cost of funds.
+  // The stream's month-0 entry already nets the pool-book cost vs note
+  // proceeds, so no upfront add-back is needed.
+  const originatorNPV = computeNPV(e.originatorCashflows || [], costOfFundsPa);
 
   // Tranche returns table
   const trancheRows = e.tranches.map(t => ({
@@ -1601,12 +1623,18 @@ function EconomicsScreen(props) {
   const sr = e.tranches.find(t => t.type === 'Senior');
   const mz = e.tranches.find(t => t.type === 'Mezzanine');
   const tests = [
-    { label: 'Senior interest never short', pass: (sr?.cumIntShortM || 0) < 0.01, value: formatMoney(sr?.cumIntShortM || 0, currency) },
-    { label: 'Senior principal repaid by maturity', pass: (sr?.finalM || 0) < 0.5, value: formatMoney(sr?.finalM || 0, currency) },
-    { label: 'Senior break-even ≥ 2× base ECL', pass: breakEven.Senior?.mult >= 2.0, value: fmtMult(breakEven.Senior?.mult) },
-    { label: 'Senior realised yield ≥ target', pass: (sr?.irr || 0) >= ((tranches.find(t => t.type === 'Senior')?.couponPa || 0) / 100 - 0.001), value: sr?.irr ? fmtPct(sr.irr * 100, 2) : '—' },
-    { label: 'Originator residual positive', pass: e.cumOriginatorM > 0, value: formatMoney(e.cumOriginatorM, currency) },
-    { label: 'Cash trap events ≤ 6', pass: e.trapEvents <= 6, value: `${e.trapEvents} events` },
+    { label: 'Senior interest never short', pass: (sr?.cumIntShortM || 0) < 0.01, value: formatMoney(sr?.cumIntShortM || 0, currency),
+      tip: 'Sums senior interest shortfalls across all periods. Any non-zero shortfall means senior investors didn’t get their full coupon when due — a hard fail for the deal.' },
+    { label: 'Senior principal repaid by maturity', pass: (sr?.finalM || 0) < 0.5, value: formatMoney(sr?.finalM || 0, currency),
+      tip: 'Senior’s remaining notional at the end of the deal. Should be ≈ 0 if all principal was repaid. Non-zero = senior principal loss.' },
+    { label: 'Senior break-even ≥ 2× base ECL', pass: breakEven.Senior?.mult >= 2.0, value: fmtMult(breakEven.Senior?.mult),
+      tip: 'The loss multiple at which senior IRR hits zero. ≥2× means the senior tranche can absorb double the modelled base ECL before losing money — industry rule of thumb for credit cushion.' },
+    { label: 'Senior realised yield ≥ target', pass: (sr?.irr || 0) >= ((tranches.find(t => t.type === 'Senior')?.couponPa || 0) / 100 - 0.001), value: sr?.irr ? fmtPct(sr.irr * 100, 2) : '—',
+      tip: 'Realised senior IRR vs the target coupon. Under-coupon realised yield means senior investors are taking a haircut on what they were promised.' },
+    { label: 'Originator residual positive', pass: e.cumOriginatorM > 0, value: formatMoney(e.cumOriginatorM, currency),
+      tip: 'Total cash flowing to the originator across the deal (residual + EIS + servicer fees + retained tranche cashflows). Negative = originator loses money even before considering the loan book they gave up.' },
+    { label: 'Cash trap events ≤ 6', pass: e.trapEvents <= 6, value: `${e.trapEvents} events`,
+      tip: 'Number of periods where OC ratio fell below the trigger and cash was trapped. More than 6 suggests systematic stress — the OC cushion is too thin.' },
   ];
   const allPass = tests.every(t => t.pass);
   const seniorTestsPass = tests.slice(0, 2).every(t => t.pass) && tests[3].pass; // senior critical
@@ -1732,9 +1760,9 @@ function EconomicsScreen(props) {
               <div className="orig-econ__row orig-econ__row--total"><span>Total originator cashflow</span><span className="mono-num">{formatMoney(totalOrigM, currency)}</span></div>
             </div>
             <div className="orig-econ__metrics">
-              <div className="kpi-cell"><div className="mini-eyebrow">Originator IRR</div><div className="mono-num">{e.originatorIRR != null ? fmtPct(e.originatorIRR * 100, 2) : '—'}</div></div>
-              <div className="field"><label>Cost of funds (% p.a.)</label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.25" value={costOfFundsPa} disabled={ro} onChange={ev => setCostOfFundsPa(parseFloat(ev.target.value) || 0)} /><span className="tt-suffix">%</span></div></div>
-              <div className="kpi-cell"><div className="mini-eyebrow">NPV @ cost of funds</div><div className="mono-num">{formatMoney(originatorNPV, currency)}</div></div>
+              <div className="kpi-cell"><div className="mini-eyebrow">Originator IRR<InfoTip>Internal rate of return on the originator's full cashflow stream (upfront proceeds − pool transferred + residual + EIS + retained tranche cashflows + FD release / FLG calls). Comparable to the originator's cost of funds.</InfoTip></div><div className="mono-num">{e.originatorIRR != null ? fmtPct(e.originatorIRR * 100, 2) : '—'}</div></div>
+              <div className="field"><label>Cost of funds (% p.a.)<InfoTip>Originator's funding cost — the discount rate used for NPV. If the originator's IRR ≥ cost of funds, the deal creates value above their funding cost.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.25" value={costOfFundsPa} disabled={ro} onChange={ev => setCostOfFundsPa(parseFloat(ev.target.value) || 0)} /><span className="tt-suffix">%</span></div></div>
+              <div className="kpi-cell"><div className="mini-eyebrow">NPV @ cost of funds<InfoTip>Net Present Value of the originator's cashflow stream discounted at the cost of funds. Positive = deal creates value above the originator's funding hurdle. Negative = deal destroys value relative to alternative use of capital.</InfoTip></div><div className="mono-num" style={{ color: originatorNPV >= 0 ? 'var(--good-700)' : 'var(--bad-700)' }}>{originatorNPV != null ? formatMoney(originatorNPV, currency) : '—'}</div></div>
             </div>
           </div>
         </div>
@@ -1756,14 +1784,14 @@ function EconomicsScreen(props) {
         {/* Section 6: Viability Verdict — promoted to a hero banner */}
         <div className={`viability-hero viability-hero--${verdict}`}>
           <div className="viability-hero__top">
-            <div className="viability-hero__verdict">{verdictLabel}</div>
+            <div className="viability-hero__verdict">{verdictLabel}<InfoTip width={300}><strong>Viable</strong>: all 6 tests pass.<br/><strong>Marginal</strong>: senior tests pass but at least one non-senior test fails — the deal works for senior investors but originator economics are weak.<br/><strong>Not viable</strong>: at least one senior test fails — senior investors take a loss; deal cannot ship.</InfoTip></div>
             <div className="viability-hero__sub">Structural viability · {activeScenario.label}</div>
           </div>
           <div className="viability-tests">
             {tests.map((t, i) => (
               <div key={i} className={`viability-test viability-test--${t.pass ? 'pass' : 'fail'}`}>
                 <span className="viability-test__icon">{t.pass ? '✓' : '✗'}</span>
-                <span className="viability-test__label">{t.label}</span>
+                <span className="viability-test__label">{t.label}{t.tip && <InfoTip width={280}>{t.tip}</InfoTip>}</span>
                 <span className="viability-test__value mono-num">{t.value}</span>
               </div>
             ))}
@@ -1788,7 +1816,14 @@ function EconomicsScreen(props) {
 
         <div className="struct-footer">
           <button className="ghost-btn" onClick={onBack}>← Back</button>
-          <button className="primary-btn" disabled={!allPass || locked} onClick={onLock}>{locked ? 'Locked' : 'Lock structure'}</button>
+          <button
+            className="primary-btn"
+            disabled={!allPass || locked}
+            onClick={onLock}
+            title={!allPass ? `Cannot lock — ${tests.filter(t => !t.pass).length} viability test${tests.filter(t => !t.pass).length === 1 ? '' : 's'} failing. Iterate the structure to fix.` : (locked ? 'Already locked' : 'Lock structure for the Deal Note')}
+          >
+            {locked ? 'Locked' : 'Lock structure'}
+          </button>
         </div>
     </div>
   );
@@ -2090,7 +2125,14 @@ function TermLoanScreen(props) {
 
             <div className="struct-footer">
               <button className="ghost-btn" onClick={onBack}>← Back</button>
-              <button className="primary-btn" disabled={!allPass || locked} onClick={onLock}>{locked ? 'Locked' : 'Lock structure'}</button>
+              <button
+            className="primary-btn"
+            disabled={!allPass || locked}
+            onClick={onLock}
+            title={!allPass ? `Cannot lock — ${tests.filter(t => !t.pass).length} viability test${tests.filter(t => !t.pass).length === 1 ? '' : 's'} failing. Iterate the structure to fix.` : (locked ? 'Already locked' : 'Lock structure for the Deal Note')}
+          >
+            {locked ? 'Locked' : 'Lock structure'}
+          </button>
             </div>
           </>
         )}
