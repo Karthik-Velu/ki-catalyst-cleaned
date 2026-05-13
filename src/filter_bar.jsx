@@ -1205,11 +1205,32 @@ const ViewLibrary = ({ filters, onLoad, onClose }) => {
   );
 };
 
+// Default starter filters loaded on every page (covering the core analytics
+// dimensions across all six sub-schemas). Each starts as "all values selected"
+// — the user can edit cuts, remove what's not needed, or add more.
+const DEFAULT_STARTER_FIELDS = [
+  'product_type',
+  'geography',
+  'acquisition_channel',
+  'disbursement_date',
+  'disbursed_amount',
+  'days_past_due',
+  'ki_grade',
+  'dpd_bucket',
+];
+
+const makeStarterFilters = () =>
+  DEFAULT_STARTER_FIELDS
+    .filter(id => getField(id))
+    .map((id, i) => ({ id: `flt-default-${i}-${id}`, fieldId: id }));
+
 // Public component used by every page.
 // pageId scopes initial filters; user-controlled state is shared via context-like pattern
 // (per-page useState is sufficient for the prototype).
-const FilterBar = ({ pageId = 'default', initialFilters = [], compact = false }) => {
-  const [filters, setFilters] = useState(initialFilters);
+const FilterBar = ({ pageId = 'default', initialFilters = null, compact = false }) => {
+  const [filters, setFilters] = useState(
+    () => (initialFilters && initialFilters.length > 0) ? initialFilters : makeStarterFilters()
+  );
   const [editingId, setEditingId] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [viewLibOpen, setViewLibOpen] = useState(false);
