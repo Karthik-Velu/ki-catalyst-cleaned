@@ -1,4 +1,4 @@
-/* global React, Button, Icon, Tag, Card, Banner, DATA */
+/* global React, Button, Icon, Tag, Card, Banner, DATA, SuggestKnockoutsPanel */
 // ============ Unified Pool Workbench ============
 // Replaces separate Pool Optimizer / Filter Engine / Draft Pools stages.
 // Drafts are tabs; filter rules are the canvas; optimizer feeds suggestions in;
@@ -1043,6 +1043,7 @@ const PoolWorkbench = () => {
   const [nextId, setNextId]       = useState(3);
   const [renamingId, setRenamingId] = useState(null);
   const [optOpen, setOptOpen]     = useState(false);
+  const [knockoutsOpen, setKnockoutsOpen] = useState(false);
   const [objective, setObjective] = useState('min_ecl');
   const [rightTab, setRightTab]   = useState('snapshot'); // snapshot | compare
   const [railExpanded, setRailExpanded]     = useState(false);
@@ -1101,6 +1102,26 @@ const PoolWorkbench = () => {
       }],
     }));
     setOptOpen(false);
+  };
+
+  const applyKnockouts = (payload) => {
+    const baseTime = Date.now();
+    const newGroups = payload.selected.map((c, i) => ({
+      id:            baseTime + i + Math.random(),
+      code:          `KNK-${String((active.groups.length + i) + 1).padStart(2, '0')}`,
+      name:          c.label.length > 60 ? c.label.slice(0, 60) + '…' : `Knockout: ${c.label}`,
+      excludeGroup:  true,
+      nextConnector: 'AND',
+      conditions:    Object.entries(c.values).map(([field, value], ci) => ({
+        id:        baseTime + i * 100 + ci,
+        field,
+        op:        '=',
+        value,
+        connector: 'AND',
+      })),
+    }));
+    updateActive(d => ({ groups: [...d.groups, ...newGroups] }));
+    setKnockoutsOpen(false);
   };
 
   const recomputeMetrics = () => {
@@ -1178,14 +1199,26 @@ const PoolWorkbench = () => {
               Filter rules
             </div>
             <div className="wb-main__head-actions">
-              <Button variant="outline" size="sm" icon="sparkles" onClick={() => setOptOpen(true)}>
-                Suggest filters with optimiser
+              <Button variant={knockoutsOpen ? 'primary' : 'outline'} size="sm" icon="sparkles" onClick={() => setKnockoutsOpen(v => !v)}>
+                {knockoutsOpen ? '✕ Hide knockouts' : 'Suggest Knockouts'}
               </Button>
               <Button variant="ghost" size="sm" icon="trash" onClick={() => updateActive(() => ({ groups: [] }))}>
                 Clear
               </Button>
             </div>
           </div>
+
+          {knockoutsOpen && (
+            <SuggestKnockoutsPanel
+              open={knockoutsOpen}
+              onClose={() => setKnockoutsOpen(false)}
+              baselineLoans={1847}
+              baselineEcl={4.8}
+              contextSeed={`wb:${active.id}`}
+              onApply={applyKnockouts}
+              applyLabel="Append N knockouts to rules"
+            />
+          )}
 
           {active.groups.length === 0 ? (
             <div className="filter-empty-state">

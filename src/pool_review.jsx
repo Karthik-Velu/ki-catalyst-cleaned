@@ -1,4 +1,4 @@
-/* global React, Icon, Tag, Button, Card, Banner, DATA */
+/* global React, Icon, Tag, Button, Card, Banner, DATA, SuggestKnockoutsPanel */
 // M2-B0r · Pool Review — segment-first ECL analysis
 // Flags are based on ECL rate per segment (Product × DPD band).
 // Primary action: swap out an entire segment; loan-level swap is secondary fine-tuning.
@@ -182,6 +182,8 @@ const PoolReview = ({ onContinue, onChangeMode } = {}) => {
   const [loanSwapTarget,setLoanSwapTarget]= useStatePR(null);
   const [loanSearch,    setLoanSearch]    = useStatePR('');
   // Optimizer
+  const [knockoutsOpen, setKnockoutsOpen] = useStatePR(false);
+  const [knockoutTags,  setKnockoutTags]  = useStatePR([]); // cohort labels applied as swap tags
   const [swapBudgetPct, setSwapBudgetPct] = useStatePR(20);
   const [swapObjective, setSwapObjective] = useStatePR('ecl');
   const [suggestions,   setSuggestions]   = useStatePR(null);
@@ -362,6 +364,49 @@ const PoolReview = ({ onContinue, onChangeMode } = {}) => {
           )}
         </div>
       </div>
+
+      {/* ===== Suggest Knockouts panel — tags loans as swap candidates ===== */}
+      <section style={{ marginTop: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+          <Button variant={knockoutsOpen ? 'primary' : 'outline'} size="sm" icon="sparkles" onClick={() => setKnockoutsOpen(v => !v)}>
+            {knockoutsOpen ? '✕ Hide knockouts' : 'Suggest Knockouts'}
+          </Button>
+          {knockoutTags.length > 0 && (
+            <Tag tone="warn">
+              {knockoutTags.length} cohort{knockoutTags.length === 1 ? '' : 's'} tagged for swap
+            </Tag>
+          )}
+          <span style={{ fontSize: 11, color: 'var(--ink-500)' }}>
+            Identifies high-ECL cohorts in the offered pool and tags those loans as swap candidates.
+          </span>
+        </div>
+        {knockoutsOpen && (
+          <SuggestKnockoutsPanel
+            open={knockoutsOpen}
+            onClose={() => setKnockoutsOpen(false)}
+            baselineLoans={OFFERED_PR.loans}
+            baselineEcl={4.2}
+            contextSeed={`review:${OFFERED_PR.loans}`}
+            reviewMode
+            onApply={(payload) => {
+              setKnockoutTags(payload.selected.map(c => c.label));
+              setKnockoutsOpen(false);
+            }}
+          />
+        )}
+        {knockoutTags.length > 0 && (
+          <div style={{ marginTop: 8, padding: 10, border: '1px solid var(--warn-300)', background: 'var(--warn-50)', borderRadius: 6, fontSize: 11 }}>
+            <strong style={{ color: 'var(--warn-700)' }}>Tagged cohorts:</strong>{' '}
+            {knockoutTags.slice(0, 5).map((label, i) => (
+              <span key={i} style={{ marginRight: 8 }}>{label}{i < knockoutTags.slice(0, 5).length - 1 ? ',' : ''}</span>
+            ))}
+            {knockoutTags.length > 5 && <span style={{ color: 'var(--ink-600)' }}> · +{knockoutTags.length - 5} more</span>}
+            <div style={{ marginTop: 4, color: 'var(--ink-600)' }}>
+              Loans matching these cohorts appear in the swap-candidate list below.
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* ===== Coverage hero ===== */}
       <section className="prv__hero">
