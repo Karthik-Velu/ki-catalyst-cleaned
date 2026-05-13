@@ -71,7 +71,10 @@ const PoolModeSelector = ({ onContinue }) => {
           <div className="pmode__card-icon" aria-hidden="true">
             <Icon name="settings" size={22} />
           </div>
-          <div className="pmode__card-title">Construct from scratch</div>
+          <div className="pmode__card-title">
+            Construct from scratch
+            <Tag tone="amber" style={{ marginLeft: 8, fontSize: 9, verticalAlign: 'middle' }}>Recommended</Tag>
+          </div>
           <div className="pmode__card-body">
             Build the pool yourself using filter rules and the optimizer. Use this for fresh deals where no specific
             loans have been earmarked yet.

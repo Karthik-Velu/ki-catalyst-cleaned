@@ -1281,6 +1281,46 @@
 .prv__drawer-cand-btn:hover { background: var(--ink-800); }
 .prv__drawer-empty { padding: 14px 20px; color: var(--ink-500); font-size: 11px; }
 
+/* Segment table sub-title */
+.prv__table-sub {
+  font-size: 10px; color: var(--ink-500); margin-top: 2px; line-height: 1.4;
+}
+
+/* ECL rate badge in segment / loan tables */
+.prv__ecl-badge {
+  display: inline-block;
+  font-family: var(--font-mono); font-weight: 700; font-size: 11px;
+  padding: 2px 7px; border-radius: 4px;
+}
+.prv__ecl-badge--critical { background: var(--bad-100, #fee2e2);  color: var(--bad-700,  #b91c1c); }
+.prv__ecl-badge--high     { background: var(--amber-100,#fef3c7); color: var(--amber-700,#b45309); }
+.prv__ecl-badge--medium   { background: var(--warn-100, #fef9c3); color: var(--warn-700, #a16207); }
+.prv__ecl-badge--ok       { background: var(--good-50,  #ecfdf5); color: var(--good-700, #047857); }
+
+/* Active (drilled) segment row highlight */
+.prv__row--active td { background: rgba(251,191,36,0.1) !important; outline: 1px solid var(--amber-300) inset; }
+
+/* Loan drill-down panel */
+.prv__drill {
+  background: #fff; border: 1.5px solid var(--amber-300); border-radius: 10px;
+  padding: 16px 20px;
+}
+.prv__drill-hdr {
+  display: flex; align-items: flex-start; gap: 12px; margin-bottom: 10px;
+}
+.prv__drill-title {
+  font-size: 13px; font-weight: 700; color: var(--ink-900);
+}
+.prv__drill-sub {
+  font-size: 11px; color: var(--ink-700); margin-top: 3px; line-height: 1.4;
+}
+.prv__drill-close {
+  margin-left: auto; background: transparent; border: 1px solid var(--ink-200);
+  border-radius: 5px; padding: 4px 10px; font-size: 11px; cursor: pointer;
+  color: var(--ink-600); white-space: nowrap; flex-shrink: 0;
+}
+.prv__drill-close:hover { background: var(--ink-50); }
+
 /* Footer */
 .prv__footer {
   display: flex; align-items: center; gap: 12px;
