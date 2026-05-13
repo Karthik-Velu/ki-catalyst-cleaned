@@ -3,11 +3,8 @@
 const { useState, useRef } = React;
 
 const OBJECTIVES = [
-  { id: 'min_ecl',     label: 'Minimise ECL rate',        desc: 'Favour lowest credit-loss pool' },
-  { id: 'max_size',    label: 'Maximise pool size',        desc: 'Include as many loans as possible' },
-  { id: 'max_yield',   label: 'Maximise WA interest rate', desc: 'Prioritise higher-yield loans' },
-  { id: 'balanced',    label: 'Balanced (ECL + size)',     desc: 'Weighted trade-off across ECL and size' },
-  { id: 'min_par90',   label: 'Minimise PAR90',            desc: 'Exclude deeply delinquent exposure' },
+  { id: 'min_ecl',  label: 'Minimise ECL rate',  desc: 'Favour lowest credit-loss pool' },
+  { id: 'max_size', label: 'Maximise pool size', desc: 'Include as many loans as possible' },
 ];
 
 const METRICS = [

@@ -39,12 +39,8 @@ const ConnectorToggle = ({ value, onChange, label }) => (
 
 // ─── Objectives & constraint catalog ─────────────────────────────
 const OBJECTIVES = [
-  { id: 'min_ecl',     label: 'Minimise ECL rate',         var: 'eclRate',           desc: 'Favour lowest credit-loss pool' },
-  { id: 'max_size',    label: 'Maximise pool size',        var: 'loans',             desc: 'Include as many loans as possible' },
-  { id: 'max_quantum', label: 'Maximise pool quantum',     var: 'outstanding',       desc: 'Maximise outstanding KES' },
-  { id: 'max_yield',   label: 'Maximise WA interest rate', var: 'waInterestRate',    desc: 'Prioritise higher-yield loans' },
-  { id: 'max_tenure',  label: 'Maximise WA remaining tenure', var: 'waRemainingTenure', desc: 'Longer-dated assets' },
-  { id: 'min_par90',   label: 'Minimise PAR90',            var: 'par90',             desc: 'Exclude deeply delinquent exposure' },
+  { id: 'min_ecl',  label: 'Minimise ECL rate',  var: 'eclRate', desc: 'Favour lowest credit-loss pool' },
+  { id: 'max_size', label: 'Maximise pool size', var: 'loans',   desc: 'Include as many loans as possible' },
 ];
 
 const CONSTRAINT_CATALOG = [
@@ -53,7 +49,6 @@ const CONSTRAINT_CATALOG = [
   { id: 'minQuantum',   var: 'outstanding',       label: 'Min pool quantum',             unit: 'M KES', min: 50,  max: 2420,  step: 25,  default: 800 },
   { id: 'minWaIntRate', var: 'waInterestRate',    label: 'Min WA interest rate',         unit: '%',     min: 5,   max: 40,    step: 0.5, default: 15 },
   { id: 'minWaTenure',  var: 'waRemainingTenure', label: 'Min WA remaining tenure',      unit: 'mo',    min: 1,   max: 60,    step: 0.5, default: 12 },
-  { id: 'maxPar90',     var: 'par90',             label: 'Max PAR90',                    unit: '%',     min: 0,   max: 20,    step: 0.1, default: 4 },
 ];
 
 // ─── Pool simulation (proportional) ──────────────────────────────

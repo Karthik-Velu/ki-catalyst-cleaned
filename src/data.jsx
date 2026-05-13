@@ -234,8 +234,8 @@ const DATA = {
       },
       {
         id: 'cand-3', rank: 3, anchor: 'outstanding_bal', anchorLabel: 'Ticket Size',
-        label: 'Ticket-capped balanced pool',
-        objective: 'Balanced (ECL + size)',
+        label: 'Ticket-capped pool',
+        objective: 'Maximise pool size',
         filterSummary: 'outstanding ≥ 50,000 AND ≤ 2,000,000  ·  DPD ≤ 90  ·  status ≠ WRITTEN_OFF / FRAUD',
         rules: [
           { field: 'outstanding_bal', op: '>=', value: 50000 },
@@ -249,7 +249,7 @@ const DATA = {
       {
         id: 'cand-4', rank: 4, anchor: 'region', anchorLabel: 'Geography',
         label: 'Urban-concentrated pool',
-        objective: 'Maximise WA interest rate',
+        objective: 'Maximise pool size',
         filterSummary: 'region = Nairobi OR Coast  ·  product_type = MSME OR Consumer',
         rules: [
           { field: 'region', op: 'in', value: ['Nairobi','Coast'] },
@@ -261,7 +261,7 @@ const DATA = {
       {
         id: 'cand-5', rank: 5, anchor: 'origination_year', anchorLabel: 'Vintage',
         label: 'Seasoned-book pool',
-        objective: 'Balanced (ECL + size)',
+        objective: 'Minimise ECL rate',
         filterSummary: 'origination_year IN 2023, 2024  ·  DPD ≤ 30  ·  ki_grade IN A, B, C',
         rules: [
           { field: 'origination_year', op: 'in', value: ['2023','2024'] },
