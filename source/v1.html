@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<script type="application/json" id="cowork-artifact-meta">
+{
+  "name": "Ki Catalyst M2 Workspace",
+  "schemaVersion": 1,
+  "description": "Master Module 2 workspace wireframe — all 5 parts (Analytics, Pool Construction, Structuring, Deal Note, Gates) in one interactive UI. Referenced by all 35 Module 2 stories."
+}
+</script>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Ki Catalyst — Module 2 Master Workspace</title>
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f4f5f7;color:#172B4D;font-size:13px;overflow:hidden;height:100vh}
+.topbar{height:44px;background:#0052CC;color:white;display:flex;align-items:center;padding:0 16px;gap:12px;z-index:100;flex-shrink:0}
+.logo{font-weight:800;font-size:15px;letter-spacing:-0.5px}
+.sep{opacity:.3;font-size:18px}
+.bc{font-size:12px;opacity:.85}
+.bc span{opacity:.5;margin:0 4px}
+.tr{margin-left:auto;display:flex;align-items:center;gap:12px}
+.gate-ind{display:flex;align-items:center;gap:5px;font-size:11px;opacity:.85}
+.gdot{width:8px;height:8px;border-radius:50%}
+.gdot.pending{background:rgba(255,255,255,.3)}
+.gdot.ready{background:#FFC400}
+.gdot.done{background:#36B37E}
+.tbtn{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:white;padding:4px 10px;border-radius:4px;font-size:11px;font-weight:600;cursor:pointer}
+.workspace{display:flex;height:calc(100vh - 44px)}
+.sidebar{width:210px;background:#fff;border-right:1px solid #DFE1E6;overflow-y:auto;flex-shrink:0;display:flex;flex-direction:column}
+.sb-head{padding:10px 14px 8px;border-bottom:1px solid #DFE1E6}
+.sb-head .dlabel{font-size:10px;font-weight:700;color:#6B778C;text-transform:uppercase;letter-spacing:.8px}
+.sb-head .dname{font-size:12px;font-weight:600;margin-top:2px}
+.sb-head .dstatus{font-size:10px;color:#36B37E;font-weight:600;margin-top:2px}
+.nav-part{margin-top:2px}
+.nph{padding:7px 14px 3px;font-size:10px;font-weight:700;color:#6B778C;text-transform:uppercase;letter-spacing:.8px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;user-select:none}
+.nph:hover{color:#172B4D}
+.nph .arr{font-size:9px;transition:transform .2s}
+.nph.open .arr{transform:rotate(90deg)}
+.nitems{display:none}
+.nitems.open{display:block}
+.nitem{padding:5px 14px 5px 20px;font-size:12px;color:#42526E;cursor:pointer;display:flex;align-items:center;gap:7px;transition:all .1s}
+.nitem:hover{background:#F4F5F7;color:#172B4D}
+.nitem.active{background:#DEEBFF;color:#0052CC;font-weight:600;border-left:3px solid #0052CC;padding-left:17px}
+.ndot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.d-done{background:#36B37E}.d-act{background:#0052CC}.d-pend{background:#DFE1E6}.d-warn{background:#FF991F}
+.sb-foot{margin-top:auto;padding:10px 14px;border-top:1px solid #DFE1E6}
+.ecl-pill{background:#DEEBFF;border-radius:4px;padding:7px 10px}
+.ecl-pill .el{font-size:10px;color:#0052CC;font-weight:700;text-transform:uppercase}
+.ecl-pill .ev{font-size:18px;font-weight:800;color:#0052CC}
+.ecl-pill .es{font-size:10px;color:#6B778C}
+.main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.mstrip{background:#FFFAE6;border-bottom:1px solid #F6C142;padding:5px 16px;display:flex;align-items:center;gap:14px;flex-shrink:0;font-size:11px;flex-wrap:wrap}
+.mi{display:flex;align-items:center;gap:4px}
+.ml{color:#6B778C;font-weight:600;text-transform:uppercase;letter-spacing:.5px;font-size:10px}
+.mv{color:#172B4D;font-weight:600}
+.mc{color:#0052CC;cursor:pointer;text-decoration:underline;font-size:10px}
+.msep{color:#DFE1E6}
+.ca{flex:1;overflow-y:auto}
+.view{display:none;padding:18px}
+.view.active{display:block}
+.sl{font-size:10px;font-weight:700;color:#6B778C;text-transform:uppercase;letter-spacing:.8px;margin-bottom:8px}
+.vh{font-size:16px;font-weight:700;color:#172B4D;margin-bottom:3px}
+.vsub{font-size:11px;color:#6B778C;margin-bottom:14px}
+.card{background:#fff;border:1px solid #DFE1E6;border-radius:6px;margin-bottom:14px;overflow:hidden}
+.ch{padding:10px 14px;border-bottom:1px solid #DFE1E6;background:#FAFBFC;display:flex;align-items:center;justify-content:space-between}
+.ch h3{font-size:13px;font-weight:600}
+.cb{padding:14px}
+.cb.p10{padding:10px}
+.kgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.kcard{background:#fff;border:1px solid #DFE1E6;border-radius:6px;padding:12px}
+.kl{font-size:10px;font-weight:700;color:#6B778C;text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px}
+.kv{font-size:20px;font-weight:800}
+.ks{font-size:10px;color:#6B778C;margin-top:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.ann{border-left:3px solid #4C9AFF;background:#F4F8FF;padding:8px 12px;font-size:11px;border-radius:0 4px 4px 0;margin-bottom:12px}
+.ann strong{color:#0052CC}
+.badge{display:inline-block;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:600}
+.bp0{background:#FFEBE6;color:#BF2600}
+.bp1{background:#FFF0B3;color:#974F0C}
+.bp2{background:#F4F5F7;color:#6B778C}
+.bpoc{background:#EAE6FF;color:#403294}
+.bgreen{background:#E3FCEF;color:#006644}
+.stag{font-size:10px;color:#6B778C;background:#F4F5F7;padding:2px 6px;border-radius:3px;font-family:monospace}
+.btn{padding:6px 12px;border-radius:4px;font-size:12px;font-weight:600;cursor:pointer;border:none;transition:all .15s}
+.btn-p{background:#0052CC;color:white}.btn-p:hover{background:#0065FF}
+.btn-s{background:#00875A;color:white}
+.btn-w{background:#FF991F;color:white}
+.btn-n{background:#F4F5F7;color:#42526E;border:1px solid #DFE1E6}
+.btn-d{background:#FFEBE6;color:#BF2600;border:1px solid #FFBDAD}
+.bsm{padding:4px 10px;font-size:11px}
+.brow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dtag{background:#0052CC;color:white;font-size:9px;padding:1px 5px;border-radius:2px;font-weight:700}
+.rtag{background:#6B778C;color:white;font-size:9px;padding:1px 5px;border-radius:2px;font-weight:700}
+.mode-g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.mcard{border:2px solid #DFE1E6;border-radius:6px;padding:11px;cursor:pointer;transition:all .15s}
+.mcard:hover{border-color:#4C9AFF;background:#F4F8FF}
+.mcard.sel{border-color:#0052CC;background:#DEEBFF}
+.mct{font-size:12px;font-weight:600;color:#172B4D;margin-bottom:3px;display:flex;align-items:center;gap:5px}
+.mcd{font-size:11px;color:#6B778C;line-height:1.4}
+.mcf{font-size:10px;font-family:'Courier New',monospace;background:#F4F5F7;padding:3px 6px;border-radius:3px;margin-top:5px;color:#172B4D}
+.cbox{background:#F8F9FA;border:1px solid #DFE1E6;border-radius:5px;padding:10px;margin-top:8px}
+.crow{display:flex;justify-content:space-between;align-items:center;padding:3px 0;font-size:11px;border-bottom:1px dashed #DFE1E6}
+.crow:last-child{border-bottom:none;font-weight:700;color:#0052CC}
+.cl{color:#6B778C}
+.cr{font-family:'Courier New',monospace;font-weight:600}
+.pgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
+.pg label{display:block;font-size:10px;font-weight:700;color:#6B778C;text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px}
+.pinp{width:100%;border:1px solid #DFE1E6;border-radius:4px;padding:6px 8px;font-size:12px;color:#172B4D;outline:none}
+.pinp:focus{border-color:#0052CC}
+.psel{width:100%;border:1px solid #DFE1E6;border-radius:4px;padding:6px 8px;font-size:12px;background:white;outline:none}
+.phint{font-size:10px;color:#8993A4;margin-top:3px}
+.fl{display:grid;grid-template-columns:260px 1fr;gap:14px}
+.fi{border-bottom:1px solid #DFE1E6;padding:9px 0}
+.fih{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+.fin{font-size:12px;font-weight:600}
+.frm{color:#BF2600;cursor:pointer;font-size:11px}
+.finp{width:100%;border:1px solid #DFE1E6;border-radius:4px;padding:5px 8px;font-size:11px}
+.afbtn{width:100%;padding:7px;border:2px dashed #DFE1E6;border-radius:4px;font-size:12px;color:#6B778C;cursor:pointer;text-align:center;margin-top:10px;background:none}
+.afbtn:hover{border-color:#0052CC;color:#0052CC}
+.pmgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.pm{background:#F4F5F7;border-radius:4px;padding:9px}
+.pm .pl{font-size:10px;color:#6B778C;font-weight:600;text-transform:uppercase}
+.pm .pv{font-size:14px;font-weight:700;margin-top:2px}
+.pm .pvs{font-size:10px;color:#6B778C}
+.rbanner{border:1px solid;border-radius:4px;padding:8px 12px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between}
+.rbanner.stale{background:#FFFAE6;border-color:#FFE380}
+.rbanner.fresh{background:#E3FCEF;border-color:#ABF5D1}
+.rt{font-size:11px}
+.rt.stale{color:#974F0C}
+.rt.fresh{color:#006644}
+.etab{width:100%;border-collapse:collapse;font-size:11px}
+.etab th{background:#F4F5F7;padding:5px 9px;text-align:left;font-weight:700;color:#6B778C;border:1px solid #DFE1E6}
+.etab td{padding:5px 9px;border:1px solid #DFE1E6}
+.etab tr:nth-child(even) td{background:#FAFBFC}
+.eu{color:#BF2600;font-weight:600}.eo{color:#6B778C}
+.ebar{height:6px;background:#DEEBFF;border-radius:3px;position:relative}
+.ebf{height:100%;background:#0052CC;border-radius:3px;position:absolute}
+.ttab{width:100%;border-collapse:collapse;font-size:12px}
+.ttab th{background:#F4F5F7;padding:7px 10px;text-align:left;font-weight:600;color:#6B778C;border:1px solid #DFE1E6}
+.ttab td{padding:7px 10px;border:1px solid #DFE1E6}
+.tsr{background:#EAE6FF;font-weight:600}.tmz{background:#FFF0B3}.tjn{background:#FFEBE6}
+.tinp{width:55px;border:1px solid #C0B6F2;border-radius:3px;padding:3px;font-size:11px}
+.wf{display:flex;flex-direction:column}
+.ws{display:flex;align-items:center;gap:9px;padding:7px 11px;border:1px solid #DFE1E6;background:#fff}
+.ws:first-child{border-radius:6px 6px 0 0}
+.ws:last-child{border-radius:0 0 6px 6px}
+.wn{width:20px;height:20px;border-radius:50%;background:#0052CC;color:white;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.wname{font-size:12px;flex:1}
+.wamt{font-size:11px;color:#6B778C;font-family:'Courier New',monospace}
+.wc{color:#FF991F;font-size:10px;font-style:italic}
+.efb{background:#F4F5F7;border-radius:4px;padding:9px;font-family:'Courier New',monospace;font-size:11px;line-height:1.7}
+.evr{border:1px solid #DFE1E6;border-radius:6px;overflow:hidden}
+.evrow{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;padding:6px 10px;font-size:11px;border-bottom:1px solid #DFE1E6}
+.evrow:last-child{border-bottom:none}
+.evrow.hdr{background:#F4F5F7;font-weight:700;color:#6B778C}
+.pass{color:#006644;font-weight:700}.fail{color:#BF2600;font-weight:700}.warn{color:#FF991F;font-weight:700}
+.atab{display:flex;gap:8px;margin-bottom:14px}
+.atb{padding:5px 12px;border:2px solid #DFE1E6;border-radius:4px;font-size:12px;font-weight:600;cursor:pointer;color:#6B778C}
+.atb.active{border-color:#0052CC;color:#0052CC;background:#DEEBFF}
+.dns{display:grid;grid-template-columns:190px 1fr;gap:14px}
+.dnl .dni{padding:6px 9px;font-size:12px;cursor:pointer;border-radius:4px;display:flex;align-items:center;gap:7px}
+.dni:hover{background:#F4F5F7}
+.dni.active{background:#DEEBFF;color:#0052CC;font-weight:600}
+.dne{background:#fff;border:1px solid #DFE1E6;border-radius:6px;padding:13px;min-height:260px}
+.dneh{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;padding-bottom:7px;border-bottom:1px solid #DFE1E6}
+.aib{background:#EAE6FF;color:#403294;font-size:10px;padding:2px 6px;border-radius:3px;font-weight:600}
+.dnc{font-size:12px;color:#42526E;line-height:1.6}
+.gl{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.gc{border:2px solid #DFE1E6;border-radius:8px;overflow:hidden}
+.gc.ag{border-color:#0052CC}
+.gch{padding:11px 14px;background:#F4F5F7;border-bottom:1px solid #DFE1E6;display:flex;align-items:center;justify-content:space-between}
+.gct{font-size:13px;font-weight:700}
+.gsb{font-size:11px;padding:2px 8px;border-radius:10px;font-weight:600}
+.gsb.pending{background:#DFE1E6;color:#6B778C}
+.gsb.ready{background:#FFFAE6;color:#974F0C}
+.gsb.done{background:#E3FCEF;color:#006644}
+.gci{padding:11px 14px}
+.gitem{display:flex;align-items:flex-start;gap:7px;padding:6px 0;font-size:12px;border-bottom:1px solid #F4F5F7}
+.gitem:last-child{border-bottom:none}
+.gic{font-size:13px;flex-shrink:0;margin-top:1px}
+.git{color:#172B4D}
+.gis{color:#6B778C;font-size:10px;margin-top:1px}
+.vtab{width:100%;border-collapse:collapse;font-size:11px}
+.vtab th{background:#F4F5F7;padding:5px 8px;border:1px solid #DFE1E6;text-align:left;color:#6B778C;font-weight:700;font-family:'Courier New',monospace}
+.vtab td{padding:5px 8px;border:1px solid #DFE1E6;font-family:'Courier New',monospace}
+.c0{color:#006644;font-weight:600}.clo{color:#FF991F;font-weight:600}.cmi{color:#BF2600;font-weight:600}.chi{color:#6B0000;font-weight:700}
+.toast{position:fixed;bottom:16px;right:16px;background:#172B4D;color:white;padding:9px 14px;border-radius:6px;font-size:12px;font-weight:600;z-index:9999;display:none}
+.toast.show{display:block}
+</style>
+</head>
+<body>
+<div class="toast" id="toast"></div>
+<!-- TOPBAR -->
+<div class="topbar">
+  <div class="logo">Ki Catalyst</div><div class="sep">/</div>
+  <div class="bc">Ki Structure <span>›</span> <strong>DEAL-2026-0042</strong> <span>›</span> Pesa Phone Finance Ltd</div>
+  <div class="tr">
+    <div class="gate-ind"><div class="gdot ready"></div><span>Gate 1: Ready</span></div>
+    <div class="gate-ind"><div class="gdot pending"></div><span>Gate 2: Not started</span></div>
+    <button class="tbtn" onclick="showView('dealnote','D')">📋 Deal Note</button>
+    <button class="tbtn" onclick="showView('gates','E')">🔒 Gates</button>
+  </div>
+</div>
+
+<div class="workspace">
+<!-- SIDEBAR -->
+<div class="sidebar">
+  <div class="sb-head">
+    <div class="dlabel">Active Deal · Draft</div>
+    <div class="dname">Pesa Phone Finance Ltd</div>
+    <div class="dstatus">● KES Securitisation · POC</div>
+  </div>
+
+  <div class="nav-part">
+    <div class="nph open" onclick="togglePart(this,'pa')"><span>A · Analytics</span><span class="arr">▶</span></div>
+    <div class="nitems open" id="pa">
+      <div class="nitem active" id="n-dash" onclick="showView('dash','A')"><div class="ndot d-act"></div>Portfolio Dashboard</div>
+      <div class="nitem" id="n-dpd" onclick="showView('dpd','A')"><div class="ndot d-done"></div>DPD Configuration</div>
+      <div class="nitem" id="n-cv" onclick="showView('cv','A')"><div class="ndot d-pend"></div>DPD Cross-Validation</div>
+      <div class="nitem" id="n-tm" onclick="showView('tm','A')"><div class="ndot d-pend"></div>Transition Matrix</div>
+      <div class="nitem" id="n-vc" onclick="showView('vc','A')"><div class="ndot d-pend"></div>Vintage Curves</div>
+      <div class="nitem" id="n-ki" onclick="showView('ki','A')"><div class="ndot d-pend"></div>Ki Score</div>
+      <div class="nitem" id="n-lgd" onclick="showView('lgd','A')"><div class="ndot d-pend"></div>LGD & Recovery</div>
+      <div class="nitem" id="n-ecl" onclick="showView('ecl','A')"><div class="ndot d-pend"></div>ECL Computation</div>
+      <div class="nitem" id="n-st" onclick="showView('st','A')"><div class="ndot d-pend"></div>Stress Testing</div>
+    </div>
+  </div>
+  <div class="nav-part">
+    <div class="nph" onclick="togglePart(this,'pb')"><span>B · Pool Construction</span><span class="arr">▶</span></div>
+    <div class="nitems" id="pb">
+      <div class="nitem" id="n-pool" onclick="showView('pool','B')"><div class="ndot d-pend"></div>Filter Engine</div>
+      <div class="nitem" onclick="showView('pool','B')"><div class="ndot d-pend"></div>Pool Composition</div>
+      <div class="nitem" onclick="showView('pool','B')"><div class="ndot d-pend"></div>Excluded Loans</div>
+      <div class="nitem" onclick="showView('pool','B')"><div class="ndot d-pend"></div>Recommendations</div>
+      <div class="nitem" onclick="showView('pool','B')"><div class="ndot d-pend"></div>Scenarios</div>
+    </div>
+  </div>
+  <div class="nav-part">
+    <div class="nph" onclick="togglePart(this,'pc')"><span>C · Structuring</span><span class="arr">▶</span></div>
+    <div class="nitems" id="pc">
+      <div class="nitem" id="n-str" onclick="showView('str','C')"><div class="ndot d-pend"></div>Transaction Type</div>
+      <div class="nitem" onclick="showView('str','C')"><div class="ndot d-pend"></div>Tranches & Waterfall</div>
+      <div class="nitem" onclick="showView('str','C')"><div class="ndot d-pend"></div>OC & Excess Spread</div>
+      <div class="nitem" onclick="showView('str','C')"><div class="ndot d-pend"></div>Deal Economics</div>
+    </div>
+  </div>
+  <div class="nav-part">
+    <div class="nph" onclick="togglePart(this,'pd')"><span>D · Deal Note</span><span class="arr">▶</span></div>
+    <div class="nitems" id="pd">
+      <div class="nitem" id="n-dealnote" onclick="showView('dealnote','D')"><div class="ndot d-pend"></div>Generate & Edit</div>
+      <div class="nitem" onclick="showView('dealnote','D')"><div class="ndot d-pend"></div>Publish to Originator</div>
+      <div class="nitem" onclick="showView('dealnote','D')"><div class="ndot d-pend"></div>Publish to Investor</div>
+    </div>
+  </div>
+  <div class="nav-part">
+    <div class="nph" onclick="togglePart(this,'pe')"><span>E · Commercial Gates</span><span class="arr">▶</span></div>
+    <div class="nitems" id="pe">
+      <div class="nitem" id="n-gates" onclick="showView('gates','E')"><div class="ndot d-warn"></div>Gate 1 — Originator</div>
+      <div class="nitem" onclick="showView('gates','E')"><div class="ndot d-pend"></div>Gate 2 — Investor</div>
+      <div class="nitem" onclick="showView('gates','E')"><div class="ndot d-pend"></div>Audit Trail</div>
+    </div>
+  </div>
+
+  <div class="sb-foot">
+    <div class="ecl-pill">
+      <div class="el">ECL Rate (Base)</div>
+      <div class="ev" id="ecl-val">—</div>
+      <div class="es" id="ecl-sub">Compute ECL in Part A</div>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+  <!-- METHODOLOGY STRIP -->
+  <div class="mstrip">
+    <div class="mi"><span class="ml">DPD</span><span class="mv">Earliest-missed</span><span class="mc" onclick="showView('dpd','A')">change</span></div>
+    <div class="msep">|</div>
+    <div class="mi"><span class="ml">PD Method</span><span class="mv" id="ms-pd">Not set</span></div>
+    <div class="msep">|</div>
+    <div class="mi"><span class="ml">LGD</span><span class="mv" id="ms-lgd">Not set</span></div>
+    <div class="msep">|</div>
+    <div class="mi"><span class="ml">Horizon</span><span class="mv" id="ms-hor">Not set</span></div>
+    <div class="msep">|</div>
+    <div class="mi"><span class="ml">Pool</span><span class="mv" id="ms-pool">20,610 loans (full tape)</span></div>
+    <div class="msep">|</div>
+    <div class="mi"><span class="ml">Config</span><span class="mv" style="color:#36B37E">v1 · 22 Apr 09:14</span></div>
+  </div>
+
+  <div class="ca">
+
+  <!-- DASHBOARD -->
+  <div class="view active" id="view-dash">
+    <div class="sl">Part A · Analytics <span class="stag">M2-A6</span></div>
+    <div class="kgrid">
+      <div class="kcard"><div class="kl">Total Loans</div><div class="kv">20,610</div><div class="ks">496,729 repayment rows</div></div>
+      <div class="kcard"><div class="kl">Total EAD</div><div class="kv">KES 2.84Bn</div><div class="ks">Wtd-avg rate: 24.3% p.a.</div></div>
+      <div class="kcard" style="border-left:3px solid #FF991F"><div class="kl">PAR 30+</div><div class="kv" style="color:#FF8B00">18.4%</div><div class="ks" style="color:#BF2600">↑ 2.1pp vs 3M ago</div></div>
+      <div class="kcard" style="border-left:3px solid #DFE1E6"><div class="kl">ECL Rate (Base)</div><div class="kv" style="color:#6B778C">—</div><div class="ks">Run ECL computation first</div></div>
+    </div>
+    <div class="two">
+      <div class="card">
+        <div class="ch"><h3>DPD Distribution <span class="stag">M2-A1</span></h3><span onclick="showView('dpd','A')" style="color:#0052CC;cursor:pointer;font-size:11px">Configure DPD →</span></div>
+        <div class="cb p10">
+          <div class="ann"><strong>Mode:</strong> Earliest-missed-installment · Config v1 · <span onclick="showView('dpd','A')" style="color:#0052CC;cursor:pointer;text-decoration:underline">change</span></div>
+          <div style="display:flex;align-items:flex-end;gap:4px;height:70px;margin:8px 0 4px">
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px"><div style="width:100%;height:60px;background:#36B37E;border-radius:3px 3px 0 0"></div><div style="font-size:9px;color:#6B778C">Curr</div></div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px"><div style="width:100%;height:18px;background:#FFAB00;border-radius:3px 3px 0 0"></div><div style="font-size:9px;color:#6B778C">1–29</div></div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px"><div style="width:100%;height:13px;background:#FF5630;border-radius:3px 3px 0 0"></div><div style="font-size:9px;color:#6B778C">30–59</div></div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px"><div style="width:100%;height:9px;background:#BF2600;border-radius:3px 3px 0 0"></div><div style="font-size:9px;color:#6B778C">60–89</div></div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px"><div style="width:100%;height:7px;background:#6B0000;border-radius:3px 3px 0 0"></div><div style="font-size:9px;color:#6B778C">90–179</div></div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px"><div style="width:100%;height:5px;background:#200;border-radius:3px 3px 0 0"></div><div style="font-size:9px;color:#6B778C">180+</div></div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px"><div style="width:100%;height:3px;background:#DDD;border-radius:3px 3px 0 0"></div><div style="font-size:9px;color:#6B778C">WO</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="ch"><h3>Analytics Setup Status</h3></div>
+        <div class="cb p10">
+          <div class="gitem"><div class="gic">✅</div><div><div class="git">DPD Configuration</div><div class="gis">Earliest-missed · Config v1 · 22 Apr 2026</div></div></div>
+          <div class="gitem"><div class="gic">⏳</div><div><div class="git">DPD Cross-Validation</div><div class="gis">Not started</div></div></div>
+          <div class="gitem"><div class="gic">⏳</div><div><div class="git">Transition Matrix</div><div class="gis">Not configured</div></div></div>
+          <div class="gitem"><div class="gic">⏳</div><div><div class="git">Vintage Curves</div><div class="gis">Not computed</div></div></div>
+          <div class="gitem"><div class="gic">⏳</div><div><div class="git">LGD Method</div><div class="gis">Not selected</div></div></div>
+          <div class="gitem"><div class="gic">⏳</div><div><div class="git">ECL Computation</div><div class="gis">Requires DPD + TM + LGD</div></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DPD CONFIG -->
+  <div class="view" id="view-dpd">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px">
+      <div><div class="sl">Part A · Analytics <span class="stag">M2-A1</span> <span class="badge bp0">P0</span></div><div class="vh">DPD Derivation Engine</div><div class="vsub">Configure how DPD is computed from canonical repayment records. All downstream analytics use system-derived DPD.</div></div>
+      <div class="brow"><button class="btn btn-n bsm">Preview (5 loans)</button><button class="btn btn-p bsm" onclick="showToast('DPD panel recomputing for 20,610 loans… background job started')">Save & Compute</button></div>
+    </div>
+    <div class="ann">Current: <strong>Earliest-missed-installment</strong> · Tolerance 0 · Grace 0 days · FIFO · Config v1 · 20,610 loans computed 22 Apr 09:14</div>
+    <div class="card">
+      <div class="ch"><h3>1 · DPD Calculation Mode — select one per deal</h3></div>
+      <div class="cb">
+        <div class="mode-g">
+          <div class="mcard sel">
+            <div class="mct">Earliest-missed-installment <span class="dtag">DEFAULT</span></div>
+            <div class="mcd">DPD counts from the first installment with any outstanding shortfall, regardless of later payments.</div>
+            <div class="mcf">DPD = obs_date − min&#123;due_k | outstanding_k &gt; 0&#125;</div>
+            <div class="cbox"><div class="crow"><span class="cl">Jan 1: KES 6,000 of 10,000 paid → KES 4,000 outstanding</span><span class="cr" style="color:#FF991F">unpaid</span></div><div class="crow"><span class="cl">Feb 1: KES 0 paid → KES 10,000 outstanding</span><span class="cr" style="color:#BF2600">missed</span></div><div class="crow"><span class="cl">Mar 1: fully paid. Obs = 31 Mar. Earliest unpaid = Jan 1</span></div><div class="crow"><span class="cl">Result</span><span class="cr">Mar 31 − Jan 1 = <strong>89 days</strong></span></div></div>
+          </div>
+          <div class="mcard" onclick="sel(this)">
+            <div class="mct">Latest-missed-installment</div>
+            <div class="mcd">DPD clock resets on any partial payment. Uses most recent fully-missed installment.</div>
+            <div class="mcf">DPD = obs_date − max&#123;due_k | paid_k = 0&#125;</div>
+            <div class="cbox"><div class="crow"><span class="cl">Jan: partial payment → NOT fully missed</span><span class="cr" style="color:#FF991F">partial</span></div><div class="crow"><span class="cl">Feb: zero payment → fully missed</span><span class="cr" style="color:#BF2600">missed</span></div><div class="crow"><span class="cl">Latest fully-missed = Feb 1. Obs = 31 Mar</span></div><div class="crow"><span class="cl">Result</span><span class="cr">Mar 31 − Feb 1 = <strong>59 days</strong></span></div></div>
+          </div>
+          <div class="mcard" onclick="sel(this)">
+            <div class="mct">FIFO payment application</div>
+            <div class="mcd">Payments credited to oldest outstanding installment first. Often yields lower DPD than LIFO.</div>
+            <div class="mcf">Allocate FIFO → DPD = obs_date − min&#123;due_k | post_FIFO_outstanding_k &gt; 0&#125;</div>
+            <div class="cbox"><div class="crow"><span class="cl">Single payment KES 15,000 received Mar 15</span></div><div class="crow"><span class="cl">FIFO: KES 10,000 → Jan (cleared), KES 5,000 → Feb</span></div><div class="crow"><span class="cl">Earliest unpaid post-FIFO = Feb 1</span></div><div class="crow"><span class="cl">Result</span><span class="cr">Mar 31 − Feb 1 = <strong>59 days</strong></span></div></div>
+          </div>
+          <div class="mcard" onclick="sel(this)">
+            <div class="mct">LIFO payment application</div>
+            <div class="mcd">Payments credited to most recent installment first. Leaves older installments unpaid; gives higher DPD than FIFO.</div>
+            <div class="mcf">Allocate LIFO → DPD = obs_date − min&#123;due_k | post_LIFO_outstanding_k &gt; 0&#125;</div>
+            <div class="cbox"><div class="crow"><span class="cl">Same KES 15,000. LIFO: KES 10,000 → Mar (cleared)</span></div><div class="crow"><span class="cl">KES 5,000 → Feb. Jan KES 10,000 still fully unpaid</span></div><div class="crow"><span class="cl">Earliest unpaid post-LIFO = Jan 1</span></div><div class="crow"><span class="cl">Result</span><span class="cr">Mar 31 − Jan 1 = <strong>89 days</strong></span></div></div>
+          </div>
+          <div class="mcard" onclick="sel(this)">
+            <div class="mct">Bucket-specific threshold</div>
+            <div class="mcd">DPD clock only starts when shortfall exceeds a minimum. Suppresses near-zero rounding shortfalls.</div>
+            <div class="mcf">DPD = obs_date − min&#123;due_k | outstanding_k &gt; threshold&#125;</div>
+            <div class="cbox"><div class="crow"><span class="cl">Threshold = KES 500</span></div><div class="crow"><span class="cl">Jan shortfall KES 300 &lt; 500 → DPD clock suppressed</span><span class="cr" style="color:#36B37E">suppressed</span></div><div class="crow"><span class="cl">Feb shortfall KES 10,000 &gt; 500 → triggers DPD</span></div><div class="crow"><span class="cl">Result</span><span class="cr">Mar 31 − Feb 1 = <strong>59 days</strong></span></div></div>
+          </div>
+          <div class="mcard" onclick="sel(this)">
+            <div class="mct">Grace-period adjusted</div>
+            <div class="mcd">DPD clock starts after a configurable grace period post-due-date. Common in seasonal/agricultural portfolios.</div>
+            <div class="mcf">DPD = max(0, obs_date − (min_unpaid_due + grace_days))</div>
+            <div class="cbox"><div class="crow"><span class="cl">Grace = 7 days. Earliest unpaid due = Jan 1</span></div><div class="crow"><span class="cl">Effective due = Jan 1 + 7 = Jan 8</span></div><div class="crow"><span class="cl">Obs = 31 Mar. DPD = Mar 31 − Jan 8</span></div><div class="crow"><span class="cl">Result</span><span class="cr">= <strong>82 days</strong> (vs 89 without grace)</span></div></div>
+          </div>
+        </div>
+        <div class="mcard" style="background:#FFF0B3;border-color:#F6C142;margin-bottom:0">
+          <div class="mct">Lender-reported <span class="rtag">REFERENCE ONLY — not a calculation</span></div>
+          <div class="mcd">Uses the lender_dpd column from the canonical schema as-is. No computation performed. Requires written justification (min 20 chars). Cannot serve as primary mode where cross-validation is required.</div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="ch"><h3>2 · Parameters</h3></div>
+      <div class="cb">
+        <div class="pgrid">
+          <div class="pg"><label>Tolerance Threshold</label><div style="display:flex"><input class="pinp" type="number" value="0" style="border-radius:4px 0 0 4px"><select style="border:1px solid #DFE1E6;border-left:none;border-radius:0 4px 4px 0;padding:0 6px;font-size:11px;background:white"><option>Abs (KES)</option><option>% instalment</option></select></div><div class="phint">Min shortfall to trigger DPD clock. Default: 0</div></div>
+          <div class="pg"><label>Grace Period (days)</label><input class="pinp" type="number" value="0"><div class="phint">Days after due_date before DPD clock starts. Default: 0</div></div>
+          <div class="pg"><label>Payment Application Rule</label><select class="psel"><option>FIFO — oldest first</option><option>LIFO — most recent first</option><option>Earliest-due</option></select><div class="phint">How payments are allocated across open instalments</div></div>
+        </div>
+        <div style="font-size:10px;color:#6B778C;background:#F4F5F7;padding:7px 10px;border-radius:4px">ℹ Any parameter change triggers full DPD panel recomputation on next Save & Compute. Config version incremented. All downstream analytics recompute.</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="ch"><h3>3 · Sample DPD Panel Output (5-loan preview)</h3><span class="stag">dpd_panel(loan_id, obs_month, derived_dpd, lender_dpd, right_censored, config_version_id)</span></div>
+      <div class="cb p10" style="overflow-x:auto">
+        <table class="vtab">
+          <tr><th>Loan ID</th><th>MOB 1</th><th>MOB 2</th><th>MOB 3</th><th>MOB 4</th><th>MOB 5</th><th>MOB 6</th><th>MOB 7</th><th>MOB 8</th><th>MOB 9</th><th>MOB 10</th><th>MOB 11</th><th>MOB 12</th><th>Censored</th></tr>
+          <tr><td>LN-00142</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td style="color:#6B778C">No</td></tr>
+          <tr><td>LN-00389</td><td class="c0">0</td><td class="c0">0</td><td class="clo">14</td><td class="c0">0</td><td class="c0">0</td><td class="clo">31</td><td class="clo">29</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td style="color:#6B778C">No</td></tr>
+          <tr><td>LN-01204</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="clo">17</td><td class="cmi">45</td><td class="cmi">78</td><td class="chi">112</td><td class="chi">143</td><td class="chi">174</td><td class="chi">205</td><td class="chi">236</td><td class="chi">267</td><td style="color:#6B778C">No</td></tr>
+          <tr><td>LN-02891</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td class="c0">0</td><td style="color:#0052CC;font-weight:600">Yes ✓</td></tr>
+          <tr><td>LN-03567</td><td class="c0">0</td><td class="clo">22</td><td class="c0">0</td><td class="c0">0</td><td class="clo">19</td><td class="c0">0</td><td class="c0">0</td><td class="clo">38</td><td class="cmi">67</td><td class="cmi">98</td><td class="chi">129</td><td class="chi">160</td><td style="color:#6B778C">No</td></tr>
+        </table>
+        <div style="margin-top:8px;font-size:10px;color:#6B778C"><strong>Legend:</strong> <span class="c0">0 DPD</span> · <span class="clo">1–59</span> · <span class="cmi">60–179</span> · <span class="chi">180+ DPD</span> · <span style="color:#0052CC;font-weight:600">Right-censored</span> = active at tape cut-off · Kaplan-Meier used for this loan in vintage curves</div>
+      </div>
+    </div>
+    <div style="background:#F4F5F7;border-radius:4px;padding:8px 12px;font-size:11px;color:#6B778C">🔒 Audit trail: every Save & Compute logged — analyst, timestamp, prev config, new config, loan count. DPD mode + params auto-populated into methodology appendix of subsequent deal notes.</div>
+  </div>
+
+  <!-- DPD CROSS-VALIDATION -->
+  <div class="view" id="view-cv">
+    <div class="sl">Part A · Analytics <span class="stag">M2-A2</span> <span class="badge bp0">P0</span></div>
+    <div class="vh">DPD Cross-Validation</div>
+    <div class="vsub">Side-by-side comparison of system-derived DPD vs lender-reported DPD. Analyst must make an explicit, audit-logged decision before proceeding.</div>
+    <div class="two">
+      <div class="card"><div class="ch"><h3>Delta Distribution (derived − lender)</h3></div><div class="cb" style="text-align:center;padding:30px;color:#6B778C"><div style="font-size:28px;margin-bottom:8px">📊</div><div style="font-size:12px">Histogram: (derived_dpd − lender_dpd) per loan<br>Configurable delta threshold · Default 30 days<br><span style="font-size:11px">Renders after DPD panel computed</span></div></div></div>
+      <div class="card"><div class="ch"><h3>High-delta Loan List (|Δ| &gt; threshold)</h3></div><div class="cb" style="text-align:center;padding:30px;color:#6B778C"><div style="font-size:28px;margin-bottom:8px">📋</div><div style="font-size:12px">Loan-level table: loan_id · derived_dpd · lender_dpd · delta<br>Systematic pattern flag: if &gt;2% show consistent offset</div></div></div>
+    </div>
+    <div class="card"><div class="ch"><h3>Analyst Decision — DPD Source <span class="badge bp0">Mandatory before proceeding</span></h3></div>
+      <div class="cb">
+        <div style="display:flex;gap:10px;margin-bottom:12px">
+          <div class="mcard sel" style="flex:1"><div class="mct">✅ Use system-derived DPD</div><div class="mcd">Recommended. System-derived DPD used for all analytics downstream.</div></div>
+          <div class="mcard" style="flex:1" onclick="sel(this)"><div class="mct">Use lender-reported DPD</div><div class="mcd">Requires written justification (min 20 chars). Captured in audit trail. Surfaced in deal note methodology appendix.</div></div>
+          <div class="mcard" style="flex:1" onclick="sel(this)"><div class="mct">Quarantine high-delta loans</div><div class="mcd">Exclude specific high-delta loans from pool. Written in excluded_loans table with quarantine reason.</div></div>
+        </div>
+        <div class="brow"><button class="btn btn-p bsm" onclick="showToast('DPD source decision confirmed and logged to audit trail')">Confirm DPD Source Decision</button><span style="font-size:11px;color:#6B778C">Decision logged to audit trail · Surfaced in methodology appendix</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TRANSITION MATRIX -->
+  <div class="view" id="view-tm">
+    <div class="sl">Part A · Analytics <span class="stag">M2-A3</span> <span class="badge bp0">P0</span></div>
+    <div class="vh">Transition Matrix & Default Cutoff</div>
+    <div class="vsub">DPD state migration month-on-month. Three configurations available for comparison. Analyst sets default cutoff empirically from cure-rate collapse.</div>
+    <div class="ann">🔑 Default cutoff = DPD state where cure rate collapses. Analyst sets via sidebar slider. All PD and ECL use this as absorbing state.</div>
+    <div class="card">
+      <div class="ch"><h3>Matrix Configuration</h3>
+        <div class="brow"><button class="btn btn-n bsm" style="background:#DEEBFF;color:#0052CC;border-color:#DEEBFF">MOB-Segmented ✓</button><button class="btn btn-n bsm">Portfolio-Average</button><button class="btn btn-n bsm">Custom-Segment</button></div>
+      </div>
+      <div class="cb p10" style="overflow-x:auto">
+        <div style="font-size:11px;color:#6B778C;margin-bottom:7px">MOB 7–12 · Transition probabilities (%) · Confidence: <span style="color:#36B37E;font-weight:700">■</span> ≥100 obs · <span style="color:#FF991F;font-weight:700">■</span> 17–49 · <span style="color:#BF2600;font-weight:700">■</span> 10–16 · — &lt;10 suppressed</div>
+        <table style="width:100%;border-collapse:collapse;font-size:11px;font-family:'Courier New',monospace">
+          <tr style="background:#F4F5F7"><th style="padding:5px 8px;border:1px solid #DFE1E6;text-align:left;font-weight:700;color:#6B778C">From \ To</th><th style="padding:5px 8px;border:1px solid #DFE1E6">Current</th><th style="padding:5px 8px;border:1px solid #DFE1E6">1–29</th><th style="padding:5px 8px;border:1px solid #DFE1E6">30–59</th><th style="padding:5px 8px;border:1px solid #DFE1E6">60–89</th><th style="padding:5px 8px;border:1px solid #DFE1E6">90–179</th><th style="padding:5px 8px;border:1px solid #DFE1E6">180+</th><th style="padding:5px 8px;border:1px solid #DFE1E6">WO</th><th style="padding:5px 8px;border:1px solid #DFE1E6;color:#FF991F;font-weight:700">Cure Rate</th></tr>
+          <tr><td style="padding:5px 8px;border:1px solid #DFE1E6;font-weight:600">Current</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#E3FCEF">92.3%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">6.1%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">1.2%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">0.3%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">0.1%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">—</td><td style="padding:5px 8px;border:1px solid #DFE1E6">—</td><td style="padding:5px 8px;border:1px solid #DFE1E6;color:#36B37E;font-weight:700">—</td></tr>
+          <tr><td style="padding:5px 8px;border:1px solid #DFE1E6;font-weight:600">DPD 1–29</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#E3FCEF">34.7%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#E3FCEF">48.5%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">12.4%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">3.1%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">1.0%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">0.3%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">—</td><td style="padding:5px 8px;border:1px solid #DFE1E6;color:#36B37E;font-weight:700">83.2%</td></tr>
+          <tr><td style="padding:5px 8px;border:1px solid #DFE1E6;font-weight:600">DPD 30–59</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFF0B3">12.1%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFF0B3">18.9%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFF0B3">45.2%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">18.1%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">4.5%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">1.0%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">0.2%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;color:#FF991F;font-weight:700">31.0%</td></tr>
+          <tr><td style="padding:5px 8px;border:1px solid #DFE1E6;font-weight:600">DPD 60–89</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFF0B3">4.2%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFF0B3">7.8%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFEBE6">14.3%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFEBE6">38.7%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">28.4%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">6.0%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">0.6%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;color:#BF2600;font-weight:700">12.0%</td></tr>
+          <tr><td style="padding:5px 8px;border:1px solid #DFE1E6;font-weight:600">DPD 90–179</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFF0B3">1.4%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFF0B3">2.3%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFEBE6">4.8%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFEBE6">12.4%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFEBE6">48.2%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">28.3%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">2.6%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;color:#BF2600;font-weight:700">3.7%</td></tr>
+          <tr style="background:#FFF0B3"><td style="padding:5px 8px;border:1px solid #DFE1E6;font-weight:600">DPD 180+ <span style="color:#0052CC;font-size:9px;font-family:sans-serif;background:#DEEBFF;padding:1px 4px;border-radius:2px">← DEFAULT CUTOFF</span></td><td style="padding:5px 8px;border:1px solid #DFE1E6">0.8%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">1.2%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">2.1%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">4.7%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">18.4%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;background:#FFEBE6">68.4%</td><td style="padding:5px 8px;border:1px solid #DFE1E6">4.4%</td><td style="padding:5px 8px;border:1px solid #DFE1E6;color:#BF2600;font-weight:700;font-family:sans-serif">↓ collapses here</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- VINTAGE CURVES -->
+  <div class="view" id="view-vc">
+    <div class="sl">Part A · Analytics <span class="stag">M2-A4</span> <span class="badge bp0">P0</span></div>
+    <div class="vh">Vintage Curves</div>
+    <div class="vsub">Cumulative default rate (CDR) by disbursement cohort. Kaplan-Meier estimator for right-censored loans. Tail extension for portfolios &lt;24 months history.</div>
+    <div class="card"><div class="cb" style="text-align:center;padding:36px;color:#6B778C"><div style="font-size:32px;margin-bottom:10px">📈</div><div style="font-size:13px;font-weight:600">Multi-cohort CDR chart · KM-adjusted · 95% confidence bands · Dashed tail extension</div><div style="font-size:11px;margin-top:8px;background:#FFFAE6;border:1px solid #FFE380;border-radius:4px;padding:8px;display:inline-block">⚠ 36 months history. KM active for 1,842 right-censored loans. Tail extension not required (≥24 months observed).</div></div></div>
+    <div class="two">
+      <div class="card"><div class="ch"><h3>Vintage-based ECL Estimate</h3></div><div class="cb p10"><div style="font-size:11px;color:#6B778C">12-month PD = median CDR at MOB 12 across mature cohorts (KM-adjusted)<br>Lifetime PD = asymptotic CDR from best-fit parametric model<br>Cohort-weighted ECL = Σ(cohort_EAD × cohort_CDR × LGD)</div></div></div>
+      <div class="card"><div class="ch"><h3>PD Cross-check (3 Methods)</h3></div><div class="cb p10"><div style="font-size:11px;color:#6B778C">PD_matrix: from transition-matrix forward projection<br>PD_vintage: from vintage curves (this view)<br>PD_kiscore: balance-weighted loan-level Ki Score PDs<br><span style="color:#BF2600;font-weight:600">Amber flag if max−min &gt; 20% relative (configurable)</span></div></div></div>
+    </div>
+  </div>
+
+  <!-- KI SCORE -->
+  <div class="view" id="view-ki">
+    <div class="sl">Part A · Analytics <span class="stag">M2-A7</span> <span class="badge bp1">P1</span></div>
+    <div class="vh">Ki Score — Brand Overlay</div>
+    <div class="vsub">Kaleidofin's calibrated loan-level PD model. Brand consistency overlay. Optional third PD method — requires Credit Manager sign-off for POC deals.</div>
+    <div class="two">
+      <div class="card"><div class="ch"><h3>Ki Score Distribution</h3></div><div class="cb" style="text-align:center;padding:30px;color:#6B778C">Histogram: loan count by Ki Score band<br><span style="font-size:11px">Ki Score vs DPD scatter as second view</span></div></div>
+      <div class="card"><div class="ch"><h3>Feature Availability Check</h3></div><div class="cb p10"><div class="ann">⚠ Feature availability check runs before Ki Score. If &gt;20% of loans have missing key features, reliability warning shown and Ki Score may be excluded from deal note.</div></div></div>
+    </div>
+  </div>
+
+  <!-- LGD -->
+  <div class="view" id="view-lgd">
+    <div class="sl">Part A · Analytics <span class="stag">M2-A8</span> <span class="badge bp1">P1</span></div>
+    <div class="vh">LGD Configuration & Recovery Modelling</div>
+    <div class="vsub">Select one LGD methodology per deal. Method recorded in methodology appendix. Analyst inputs recovery data or benchmark from independent sources.</div>
+    <div class="three">
+      <div class="mcard sel"><div class="mct">100% Simple <span class="dtag">CONSERVATIVE</span></div><div class="mcd">LGD = 1.0 for all defaulted loans. No recovery modelled.</div><div class="mcf">LGD_i = 1.0 for all i</div></div>
+      <div class="mcard" onclick="sel(this)"><div class="mct">Workout Statistical <span style="background:#36B37E;color:white;font-size:9px;padding:1px 5px;border-radius:2px;font-weight:700">PREFERRED</span></div><div class="mcd">LGD from observed recovery cash flows on defaulted loans, discounted at EIR.</div><div class="mcf">LGD_i = 1 − Σ(rec_t/(1+EIR)^t) / EAD_at_default</div></div>
+      <div class="mcard" onclick="sel(this)"><div class="mct">Analyst Benchmark Input</div><div class="mcd">Analyst inputs LGD per product segment from independent industry analysis.</div><div class="mcf">LGD = analyst input per segment</div></div>
+    </div>
+  </div>
+
+  <!-- ECL -->
+  <div class="view" id="view-ecl">
+    <div class="sl">Part A · Analytics <span class="stag">M2-A5</span> <span class="badge bp0">P0</span></div>
+    <div class="vh">ECL Computation</div>
+    <div class="vsub">Pool-level ECL = Σ(PD_i × LGD_i × EAD_i). Scenario-weighted across Base / Adverse / Severe. No IFRS 9 staging in core flow (Post-POC overlay).</div>
+    <div class="card"><div class="cb p10">
+      <div class="efb" style="margin-bottom:12px">ECL_pool = Σᵢ (PD_i × LGD_i × EAD_i)<br>ECL_weighted = 0.50 × ECL_base + 0.30 × ECL_adverse + 0.20 × ECL_severe<br><br>Weights configurable (must sum to 100%). Horizon: 12-month / 18M / 24M / lifetime / deal-tenor</div>
+      <div class="evr">
+        <div class="evrow hdr"><span>Scenario</span><span>ECL Rate</span><span>Weight</span><span>Contribution</span></div>
+        <div class="evrow"><span>Base</span><span style="color:#6B778C">— (not computed)</span><span>50%</span><span>—</span></div>
+        <div class="evrow"><span>Adverse (1.3× PD · +5pp LGD)</span><span style="color:#6B778C">—</span><span>30%</span><span>—</span></div>
+        <div class="evrow"><span>Severe (2.0× PD · +15pp LGD)</span><span style="color:#6B778C">—</span><span>20%</span><span>—</span></div>
+        <div class="evrow" style="background:#F4F5F7;font-weight:700"><span>Weighted ECL</span><span style="color:#6B778C">—</span><span>100%</span><span>—</span></div>
+      </div>
+      <div class="brow" style="margin-top:12px">
+        <button class="btn btn-w bsm" onclick="computeECL()">Compute ECL</button>
+        <span style="font-size:11px;color:#6B778C">Requires: DPD Config ✅ · Transition Matrix ⏳ · LGD ⏳ · PD Method ⏳ · Target &lt;30s for 100k loans</span>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- STRESS TESTING -->
+  <div class="view" id="view-st">
+    <div class="sl">Part A · Analytics <span class="stag">M2-A9</span> <span class="badge bp1">P1</span></div>
+    <div class="vh">Stress Testing</div>
+    <div class="vsub">Three-scenario macro overlays. Platform does not prescribe macro drivers — analyst describes narrative; platform applies PD multiplier and LGD adjustment.</div>
+    <div class="three">
+      <div class="card"><div class="ch" style="background:#E3FCEF"><h3>Base (50%)</h3></div><div class="cb p10"><div class="pg"><label>PD Multiplier</label><input class="pinp" value="1.0×" readonly></div><div class="pg" style="margin-top:8px"><label>LGD Adj.</label><input class="pinp" value="—" readonly></div><div class="pg" style="margin-top:8px"><label>Macro Narrative</label><input class="pinp" value="Current macro trajectory" readonly></div></div></div>
+      <div class="card"><div class="ch" style="background:#FFF0B3"><h3>Adverse (30%)</h3></div><div class="cb p10"><div class="pg"><label>PD Multiplier</label><input class="pinp" placeholder="e.g. 1.3×"></div><div class="pg" style="margin-top:8px"><label>LGD Adj. (pp)</label><input class="pinp" placeholder="+5pp"></div><div class="pg" style="margin-top:8px"><label>Macro Narrative</label><input class="pinp" placeholder="e.g. FX depreciation 15%…"></div></div></div>
+      <div class="card"><div class="ch" style="background:#FFEBE6"><h3>Severe (20%)</h3></div><div class="cb p10"><div class="pg"><label>PD Multiplier</label><input class="pinp" placeholder="e.g. 2.0×"></div><div class="pg" style="margin-top:8px"><label>LGD Adj. (pp)</label><input class="pinp" placeholder="+15pp"></div><div class="pg" style="margin-top:8px"><label>Macro Narrative</label><input class="pinp" placeholder="e.g. political instability, drought…"></div></div></div>
+    </div>
+  </div>
+
+  <!-- POOL CONSTRUCTION -->
+  <div class="view" id="view-pool">
+    <div class="sl">Part B · Pool Construction <span class="stag">M2-B1 → M2-B7</span> <span class="badge bp0">P0</span></div>
+    <div class="vh">Filter Engine & Pool Construction</div>
+    <div class="vsub">Any canonical schema field or DS feature library field is a valid filter condition. Two-tier refresh: fast views update instantly; ECL recomputes on explicit trigger only.</div>
+    <div class="rbanner stale"><div class="rt stale">⚠ Filters changed since last ECL computation — pool shape updated (Tier 1 ✓), ECL is stale. Trigger recompute when ready.</div><button class="btn btn-w bsm" onclick="showToast('Saving filters and recomputing ECL… background job started')">Save filters & compute ECL</button></div>
+    <div class="fl">
+      <div>
+        <div class="card"><div class="ch"><h3>Active Filters</h3><button class="btn btn-p bsm">+ Add filter</button></div>
+          <div class="cb p10">
+            <div class="fi"><div class="fih"><div class="fin">max_dpd_ever ≤</div><span class="frm">✕</span></div><input class="finp" value="30"></div>
+            <div class="fi"><div class="fih"><div class="fin">mob BETWEEN</div><span class="frm">✕</span></div><div style="display:flex;gap:4px"><input class="finp" value="6" style="width:48px"> <span style="padding:4px;color:#6B778C">—</span> <input class="finp" value="36" style="width:48px"></div></div>
+            <div class="fi"><div class="fih"><div class="fin">product_type IN</div><span class="frm">✕</span></div><input class="finp" value="'PAYG Solar', 'Mobile Phone'"></div>
+            <div class="fi"><div class="fih"><div class="fin">region IN</div><span class="frm">✕</span></div><input class="finp" value="'Nairobi', 'Mombasa', 'Kisumu'"></div>
+            <button class="afbtn">+ Add filter condition (any canonical field or DS feature)</button>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="pmgrid">
+          <div class="pm"><div class="pl">Pool Loans</div><div class="pv">14,218</div><div class="pvs">vs 20,610 full tape · −31%</div></div>
+          <div class="pm"><div class="pl">Pool EAD</div><div class="pv">KES 1.96Bn</div><div class="pvs">vs KES 2.84Bn full tape</div></div>
+          <div class="pm"><div class="pl">ECL Rate</div><div class="pv" style="color:#FF991F">Stale ⚠</div><div class="pvs">Last: 4.42% (pre-filter change)</div></div>
+        </div>
+        <div class="card"><div class="ch"><h3>Excluded Loans — Two-Column Attribution <span class="stag">M2-B4</span></h3></div>
+          <div class="cb p10" style="overflow-x:auto">
+            <table class="etab">
+              <tr><th>Filter Condition</th><th>Unique-exclude</th><th>Overlap-exclude</th><th>Total-exclude</th><th style="width:90px">Impact</th></tr>
+              <tr><td>max_dpd_ever ≤ 30</td><td class="eu">1,842</td><td class="eo">624</td><td>2,466</td><td><div class="ebar"><div class="ebf" style="width:58%"></div></div></td></tr>
+              <tr><td>mob BETWEEN 6–36</td><td class="eu">412</td><td class="eo">829</td><td>1,241</td><td><div class="ebar"><div class="ebf" style="width:29%"></div></div></td></tr>
+              <tr><td>product_type filter</td><td class="eu">217</td><td class="eo">531</td><td>748</td><td><div class="ebar"><div class="ebf" style="width:18%"></div></div></td></tr>
+              <tr><td>region filter</td><td class="eu">1,923</td><td class="eo">217</td><td>2,140</td><td><div class="ebar"><div class="ebf" style="width:51%"></div></div></td></tr>
+              <tr style="font-weight:700;background:#F4F5F7"><td colspan="2">Union (all filters)</td><td colspan="3">6,392 excluded · 14,218 in pool</td></tr>
+            </table>
+            <div style="font-size:10px;color:#6B778C;margin-top:6px"><strong>Unique-exclude</strong> = only this filter removes these loans. <strong>Overlap-exclude</strong> = also removed by ≥1 other active filter. Near-zero Unique-exclude = filter is redundant.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STRUCTURING -->
+  <div class="view" id="view-str">
+    <div class="sl">Part C · Transaction Structuring <span class="stag">M2-C1 → M2-C7</span> <span class="badge bp0">P0</span></div>
+    <div class="vh">Transaction Structuring — Securitisation (POC)</div>
+    <div class="vsub">Full depth for Securitisation. Term Loan and Bond/NCD at concept level (Post-POC build). Configure tranches, waterfall, OC, excess spread, and review deal economics.</div>
+    <div class="two">
+      <div class="card"><div class="ch"><h3>Tranche Configuration <span class="stag">M2-C2</span></h3><button class="btn btn-p bsm">+ Add tranche</button></div>
+        <div class="cb p10" style="overflow-x:auto">
+          <table class="ttab">
+            <tr><th>Tranche</th><th>Size %</th><th>Advance Rate</th><th>Coupon</th><th>Type</th><th>OC Ratio</th></tr>
+            <tr class="tsr"><td>Senior</td><td><input class="tinp" value="72%"></td><td>72%</td><td><input class="tinp" value="11.8%"></td><td>Fixed</td><td style="color:#36B37E;font-weight:700">1.39×</td></tr>
+            <tr class="tmz"><td>Mezzanine</td><td><input class="tinp" style="border-color:#F6C142" value="15%"></td><td>87%</td><td><input class="tinp" style="border-color:#F6C142" value="16.5%"></td><td>Fixed</td><td style="color:#FF991F;font-weight:700">1.15×</td></tr>
+            <tr class="tjn"><td>Junior/Equity</td><td><input class="tinp" style="border-color:#FFBDAD" value="13%"></td><td>—</td><td><input class="tinp" style="border-color:#FFBDAD" value="Residual"></td><td>Equity</td><td>—</td></tr>
+          </table>
+          <div style="margin-top:7px;font-size:10px;color:#6B778C">Pool EAD: KES 1.96Bn · Sum: 100% ✓ · OC formula: Stress-coverage × 1.2×</div>
+        </div>
+      </div>
+      <div class="card"><div class="ch"><h3>Waterfall Structure <span class="stag">M2-C4</span></h3><div class="brow"><button class="btn btn-n bsm" style="background:#DEEBFF;color:#0052CC;border-color:#DEEBFF">Combined ✓</button><button class="btn btn-n bsm">Split P/I</button></div></div>
+        <div class="cb p10">
+          <div class="wf">
+            <div class="ws"><div class="wn">1</div><div class="wname">Trust / Servicer / Trustee fees</div><div class="wamt">1.5% p.a. of pool</div></div>
+            <div class="ws"><div class="wn">2</div><div class="wname">Senior note interest</div><div class="wamt">11.8% × KES 1.41Bn</div></div>
+            <div class="ws"><div class="wn">3</div><div class="wname">Senior note principal (scheduled amort)</div><div class="wamt">Per amort schedule</div></div>
+            <div class="ws"><div class="wn">4</div><div class="wname">Mezzanine note interest</div><div class="wamt">16.5% × KES 0.29Bn</div></div>
+            <div class="ws" style="background:#FFFAE6;border-color:#F6C142"><div class="wn" style="background:#FF8B00">5</div><div class="wname">OC Test <span class="wc">→ if OC &lt; 1.15× trigger, trap collections until restored</span></div><div class="wamt">Trigger: 1.15×</div></div>
+            <div class="ws"><div class="wn">6</div><div class="wname">Mezzanine note principal</div><div class="wamt">Per schedule</div></div>
+            <div class="ws" style="border-radius:0 0 6px 6px"><div class="wn" style="background:#6B778C">7</div><div class="wname">Junior/Equity residual</div><div class="wamt">Remainder</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card"><div class="ch"><h3>Deal Economics & Structural Viability <span class="stag">M2-C6</span></h3></div>
+      <div class="cb p10">
+        <div class="two">
+          <div class="efb">Pool yield = Σ(balance_i × rate_i) / Σ(balance_i) = 24.3%<br>All-in cost = (72%×11.8% + 15%×16.5%) + fees 1.5% = 12.4%<br>Excess spread = 24.3% − 12.4% = <strong>11.9%</strong><br>Break-even ECL = 11.9%<br>ECL base = 4.42% → Headroom = <strong>7.48%</strong></div>
+          <div class="evr">
+            <div class="evrow hdr"><span>Structural Test</span><span>Base</span><span>Adverse</span><span>Severe</span></div>
+            <div class="evrow"><span>Net spread &gt; 0</span><span class="pass">✓</span><span class="pass">✓</span><span class="pass">✓</span></div>
+            <div class="evrow"><span>OC ratio ≥ 1.15× trigger</span><span class="pass">1.39×</span><span class="pass">1.24×</span><span class="warn">1.13× ⚠</span></div>
+            <div class="evrow"><span>Excess spread &gt; ECL rate</span><span class="pass">✓</span><span class="pass">✓</span><span class="pass">✓</span></div>
+          </div>
+        </div>
+        <div style="margin-top:10px;background:#FFFAE6;border:1px solid #FFE380;border-radius:4px;padding:8px 12px;font-size:11px;color:#974F0C">⚠ Severe scenario OC (1.13×) falls below trigger (1.15×). Consider tightening pool filters in Part B to improve credit quality, or document justification for proceeding.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DEAL NOTE -->
+  <div class="view" id="view-dealnote">
+    <div class="sl">Part D · Deal Note & Publishing <span class="stag">M2-D1 → M2-D8</span> <span class="badge bp0">P0</span></div>
+    <div class="vh">Deal Note Generator</div>
+    <div class="vsub">Snapshots, not commitments. Generate at any stage. Externally visible only when explicitly published. Audience controls sections included and detail level.</div>
+    <div class="atab">
+      <div class="atb active">📋 Internal (Kaleidofin)</div>
+      <div class="atb" onclick="switchAud(this)">🏢 Originator</div>
+      <div class="atb" onclick="switchAud(this)">💼 Investor</div>
+      <div class="atb" onclick="switchAud(this)">⚙ Custom</div>
+    </div>
+    <div class="dns">
+      <div class="dnl card" style="padding:9px">
+        <div class="dni active"><span>✅</span> Executive Summary</div>
+        <div class="dni"><span>✅</span> Originator Overview</div>
+        <div class="dni"><span>✅</span> Portfolio Analysis</div>
+        <div class="dni"><span>⏳</span> ECL & Loss Estimation</div>
+        <div class="dni"><span>⏳</span> Pool Description</div>
+        <div class="dni"><span>⏳</span> Proposed Structure</div>
+        <div class="dni"><span>⏳</span> Deal Economics</div>
+        <div class="dni"><span>⏳</span> Stress Test Summary</div>
+        <div class="dni"><span>⏳</span> Ki Score Section</div>
+        <div class="dni"><span>⏳</span> Methodology Appendix</div>
+      </div>
+      <div class="dne">
+        <div class="dneh"><div style="font-size:13px;font-weight:600">Executive Summary</div><span class="aib">🤖 AI-generated draft — Credit Analyst review required</span></div>
+        <div class="dnc">The proposed securitisation concerns a pool of receivables originated by Pesa Phone Finance Ltd, a Kenya-based PAYG mobile phone financing company. The submitted loan tape covers 20,610 loans as at January 31 2026, spanning 14 counties and 131 phone models, with total outstanding exposure of KES 2.84 billion.<br><br>Following pool filtration (DPD ≤ 30, MOB 6–36, selected product types and regions), the proposed pool comprises 14,218 loans with total EAD of KES 1.96 billion and weighted-average interest rate of 24.3% per annum. The proposed three-tranche structure (Senior 72% / Mezzanine 15% / Junior 13%) generates excess spread of 11.9% against a base ECL of 4.42%, providing substantial credit cushion.<br><br><span style="color:#6B778C;font-style:italic">[Analyst: review ECL rate and structural parameters before publishing]</span></div>
+        <div class="brow" style="margin-top:12px;padding-top:10px;border-top:1px solid #DFE1E6">
+          <button class="btn btn-p bsm" onclick="showToast('Publishing deal note to Originator view…')">Publish to Originator</button>
+          <button class="btn btn-n bsm">Save Draft</button>
+          <button class="btn btn-n bsm">Export PDF</button>
+          <button class="btn btn-n bsm">Export .docx</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GATES -->
+  <div class="view" id="view-gates">
+    <div class="sl">Part E · Commercial Gates <span class="stag">M2-E1 → M2-E4</span> <span class="badge bp0">P0</span></div>
+    <div class="vh">Commercial Gates & Versioning</div>
+    <div class="vsub">Gate 1: Originator sign-off → Deal v1.0. Gate 2: Investor sign-off → Deal v2.0 (executed). Either gate reopenable with written justification; prior version preserved.</div>
+    <div class="gl">
+      <div class="gc ag">
+        <div class="gch"><div class="gct">Gate 1 — Originator Sign-off</div><span class="gsb ready">Ready to initiate</span></div>
+        <div class="gci">
+          <div class="gitem"><div class="gic">✅</div><div><div class="git">Pool defined with active filter scenario</div><div class="gis">14,218 loans · ECL computed</div></div></div>
+          <div class="gitem"><div class="gic">✅</div><div><div class="git">Transaction type selected and configured</div><div class="gis">Securitisation · 3-tranche</div></div></div>
+          <div class="gitem"><div class="gic">✅</div><div><div class="git">Structural viability: pass on Base and Adverse</div><div class="gis">Severe OC 1.13× documented</div></div></div>
+          <div class="gitem"><div class="gic">✅</div><div><div class="git">Originator-facing deal note generated</div><div class="gis">v0.9 draft · 22 Apr 2026</div></div></div>
+          <div style="margin-top:10px"><button class="btn btn-s bsm" onclick="showToast('Gate 1 initiated — deal note published to originator. Deal v1.0 will be created on sign-off.')">Initiate Originator Sign-off</button></div>
+        </div>
+      </div>
+      <div class="gc">
+        <div class="gch"><div class="gct">Gate 2 — Investor Sign-off</div><span class="gsb pending">Not started</span></div>
+        <div class="gci">
+          <div class="gitem"><div class="gic">⏳</div><div><div class="git">Gate 1 passed (Deal v1.0 required)</div><div class="gis">Awaiting originator sign-off</div></div></div>
+          <div class="gitem"><div class="gic">⏳</div><div><div class="git">Investor-facing deal note generated</div></div></div>
+          <div class="gitem"><div class="gic">⏳</div><div><div class="git">Deal economics reviewed by analyst</div></div></div>
+          <div style="margin-top:10px"><button class="btn btn-n bsm" disabled style="opacity:.4;cursor:not-allowed">Initiate Investor Sign-off</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px"><div class="ch"><h3>Version History <span class="stag">M2-E3</span></h3></div>
+      <div class="cb p10">
+        <table style="width:100%;border-collapse:collapse;font-size:11px">
+          <tr style="background:#F4F5F7"><th style="padding:5px 9px;border:1px solid #DFE1E6;text-align:left">Version</th><th style="padding:5px 9px;border:1px solid #DFE1E6">Created</th><th style="padding:5px 9px;border:1px solid #DFE1E6">By</th><th style="padding:5px 9px;border:1px solid #DFE1E6">Event</th><th style="padding:5px 9px;border:1px solid #DFE1E6">Status</th></tr>
+          <tr><td style="padding:5px 9px;border:1px solid #DFE1E6;font-weight:600">v0.3 (draft)</td><td style="padding:5px 9px;border:1px solid #DFE1E6;color:#6B778C">22 Apr 2026</td><td style="padding:5px 9px;border:1px solid #DFE1E6">Analyst</td><td style="padding:5px 9px;border:1px solid #DFE1E6">Auto-save on filter change</td><td style="padding:5px 9px;border:1px solid #DFE1E6"><span class="badge bgreen">Current</span></td></tr>
+          <tr><td style="padding:5px 9px;border:1px solid #DFE1E6;font-weight:600">v0.2</td><td style="padding:5px 9px;border:1px solid #DFE1E6;color:#6B778C">21 Apr 2026</td><td style="padding:5px 9px;border:1px solid #DFE1E6">Analyst</td><td style="padding:5px 9px;border:1px solid #DFE1E6">DPD config saved</td><td style="padding:5px 9px;border:1px solid #DFE1E6"><span class="badge bp2">Archived</span></td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  </div><!-- end ca -->
+</div><!-- end main -->
+</div><!-- end workspace -->
+
+<script>
+function showView(v,part){
+  document.querySelectorAll('.view').forEach(el=>el.classList.remove('active'));
+  document.querySelectorAll('.nitem').forEach(el=>el.classList.remove('active'));
+  var el=document.getElementById('view-'+v);
+  if(el)el.classList.add('active');
+  var nav=document.getElementById('n-'+v);
+  if(nav)nav.classList.add('active');
+  var pm={'A':'pa','B':'pb','C':'pc','D':'pd','E':'pe'};
+  if(part&&pm[part]){
+    var it=document.getElementById(pm[part]);
+    if(it){it.classList.add('open');it.previousElementSibling.classList.add('open');}
+  }
+}
+function togglePart(h,id){
+  h.classList.toggle('open');
+  var el=document.getElementById(id);
+  if(el)el.classList.toggle('open');
+}
+function sel(el){
+  el.closest('.mode-g,.three,.card .cb')?.querySelectorAll('.mcard').forEach(c=>c.classList.remove('sel'));
+  el.classList.add('sel');
+}
+function showToast(msg){
+  var t=document.getElementById('toast');
+  t.textContent=msg;t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),3500);
+}
+function computeECL(){
+  showToast('ECL recomputing… 20,610 loans, target <30s');
+  setTimeout(()=>{
+    document.getElementById('ecl-val').textContent='4.42%';
+    document.getElementById('ecl-sub').textContent='Base scenario · Config v1 · 22 Apr';
+    showToast('ECL computed: Base 4.42% · Adverse 5.74% · Severe 7.83% · Weighted 5.44%');
+  },2000);
+}
+function switchAud(el){
+  document.querySelectorAll('.atb').forEach(b=>b.classList.remove('active'));
+  el.classList.add('active');
+}
+document.getElementById('pa').classList.add('open');
+document.getElementById('pa').previousElementSibling.classList.add('open');
+</script>
+</body>
+</html>
