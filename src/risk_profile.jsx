@@ -21,6 +21,52 @@ const RP_BOOK_OPTIONS = [
   { id: 'mature', label: 'Mature',    count: RP_MATURE_LOANS, sub: 'Matured / closed / written-off' },
 ];
 
+// Headline stats per book filter — drives the §1 KPI tiles
+const RP_STATS_BY_BOOK = {
+  all: {
+    loans: RP_TOTAL_LOANS,
+    grossLabel: 'Gross book',
+    grossValue: 3.04e9,                      // outstanding + historical principal
+    grossSub:   'Outstanding + historical',
+    borrowers: RP_UNIQUE_BORROWERS,
+    borrowersSub: `${(RP_TOTAL_LOANS / RP_UNIQUE_BORROWERS).toFixed(2)} loans / borrower`,
+    avgTicket: 1.65e6,
+    avgTicketSub: 'At disbursement',
+    avgTenure: 28,
+    avgTenureSub: 'Avg months-on-book 14.5',
+    waRate: 18.4,
+    waRateSub: 'Across all loans',
+  },
+  active: {
+    loans: RP_ACTIVE_LOANS,
+    grossLabel: 'Outstanding principal',
+    grossValue: 2.42e9,
+    grossSub:   'Currently owed',
+    borrowers: 1248,
+    borrowersSub: '1.13 loans / borrower',
+    avgTicket: 1.72e6,
+    avgTicketSub: 'At disbursement',
+    avgTenure: 26,
+    avgTenureSub: 'Avg months-on-book 12.3',
+    waRate: 18.7,
+    waRateSub: 'Active loans only',
+  },
+  mature: {
+    loans: RP_MATURE_LOANS,
+    grossLabel: 'Disbursed (historical)',
+    grossValue: 0.62e9,
+    grossSub:   'Principal at origination',
+    borrowers: 412,
+    borrowersSub: '1.06 loans / borrower',
+    avgTicket: 1.42e6,
+    avgTicketSub: 'At disbursement',
+    avgTenure: 32,
+    avgTenureSub: 'Avg terminal MOB 24.8',
+    waRate: 17.5,
+    waRateSub: 'Closed loans only',
+  },
+};
+
 // ─── Composition data (raw tape) ─────────────────────────────────────────────
 // Each dimension has: id, label, category (loan / borrower / asset / time),
 // rows = [{ v, count, principal }].
@@ -360,6 +406,7 @@ const CompositionSection = ({ mode, onModeChange, book, exploreDimId, onExploreD
   const headline = RP_HEADLINE_DIMS.map(id => RP_DIM_BY_ID[id]).filter(Boolean);
   const exploreDim = RP_DIM_BY_ID[exploreDimId];
   const otherDims = RP_DIMS_FULL.filter(d => !RP_HEADLINE_DIMS.includes(d.id));
+  const stats = RP_STATS_BY_BOOK[book] || RP_STATS_BY_BOOK.all;
 
   return (
     <section className="tm-phase">
@@ -376,12 +423,12 @@ const CompositionSection = ({ mode, onModeChange, book, exploreDimId, onExploreD
       </header>
       <div className="tm-phase__body">
         <div className="tiles">
-          <Tile label="Total loans"          value={RP_BOOK_OPTIONS.find(b => b.id === book)?.count.toLocaleString()} sub={RP_BOOK_OPTIONS.find(b => b.id === book)?.sub} />
-          <Tile label="Gross book"           value={(RP_GROSS_BOOK_KES / 1e9).toFixed(2)} unit="B KES" sub="Outstanding principal" />
-          <Tile label="Unique borrowers"     value={fmtCount(RP_UNIQUE_BORROWERS)} sub={`${(RP_TOTAL_LOANS / RP_UNIQUE_BORROWERS).toFixed(2)} loans / borrower`} />
-          <Tile label="Avg ticket size"      value={fmtKesShort(RP_AVG_TICKET_KES)} unit="KES" sub="At disbursement" />
-          <Tile label="Avg original tenure"  value={String(RP_AVG_ORIG_TENURE)} unit="mo" sub={`Avg months-on-book ${RP_AVG_MOB}`} />
-          <Tile label="Weighted-avg rate"    value={RP_WA_INTEREST.toFixed(1)} unit="% p.a." sub="Across all loans" />
+          <Tile label="Total loans"          value={stats.loans.toLocaleString()} sub={RP_BOOK_OPTIONS.find(b => b.id === book)?.sub} />
+          <Tile label={stats.grossLabel}     value={(stats.grossValue / 1e9).toFixed(2)} unit="B KES" sub={stats.grossSub} />
+          <Tile label="Unique borrowers"     value={fmtCount(stats.borrowers)} sub={stats.borrowersSub} />
+          <Tile label="Avg ticket size"      value={fmtKesShort(stats.avgTicket)} unit="KES" sub={stats.avgTicketSub} />
+          <Tile label="Avg original tenure"  value={String(stats.avgTenure)} unit="mo" sub={stats.avgTenureSub} />
+          <Tile label="Weighted-avg rate"    value={stats.waRate.toFixed(1)} unit="% p.a." sub={stats.waRateSub} />
         </div>
 
         <div style={{ marginTop: 14 }}>
@@ -702,7 +749,6 @@ const ConcentrationSection = () => {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 14 }}>
           <ConcentrationCard title="Borrower demographics"   dimIds={RP_DEMO_DIMS}  />
           <ConcentrationCard title="Asset class concentration" dimIds={RP_ASSET_DIMS} />
-          <ConcentrationCard title="Geographic concentration"  dimIds={RP_GEO_DIMS}   />
         </div>
       </div>
     </section>
@@ -857,42 +903,7 @@ const DisbursementSection = ({ cutDimId, onCutDimChange }) => {
   );
 };
 
-// ─── §6 Status mix ───────────────────────────────────────────────────────────
-const StatusMixSection = () => {
-  const total = RP_STATUS_MIX.reduce((a, s) => a + s.count, 0);
-  const TONE_COLOR = { good: 'var(--good-600)', warn: 'var(--warn-500)', bad: 'var(--bad-600)', neutral: 'var(--ink-400)' };
-  return (
-    <section className="tm-phase">
-      <header className="tm-phase__hdr">
-        <div className="tm-phase__num">6</div>
-        <div className="tm-phase__title">Status mix</div>
-        <Tag tone="info" className="tm-phase__badge">Raw status field · {total.toLocaleString()} loans</Tag>
-      </header>
-      <div className="tm-phase__body">
-        <Card>
-          <div style={{ display: 'flex', height: 22, borderRadius: 4, overflow: 'hidden', border: '1px solid var(--ink-100)', marginBottom: 12 }}>
-            {RP_STATUS_MIX.filter(s => s.count > 0).map(s => (
-              <div key={s.code} title={`${s.label}: ${s.count}`} style={{ width: ((s.count / total) * 100) + '%', background: TONE_COLOR[s.tone] }} />
-            ))}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, fontSize: 11 }}>
-            {RP_STATUS_MIX.map(s => (
-              <div key={s.code} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ width: 10, height: 10, borderRadius: 2, background: TONE_COLOR[s.tone], flexShrink: 0 }} />
-                <span style={{ flex: 1 }}>{s.label}</span>
-                <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--ink-600)' }}>
-                  {fmtCount(s.count)} · {((s.count / total) * 100).toFixed(1)}%
-                </span>
-              </div>
-            ))}
-          </div>
-        </Card>
-      </div>
-    </section>
-  );
-};
-
-// ─── §7 / §8 Dimension ranking + cross-dim (PAR90 default; selectable) ───────
+// ─── §6 / §7 Dimension ranking + cross-dim (PAR90 default; selectable) ───────
 const RP_RISK_METRICS = [
   { id: 'par30',  label: 'PAR30 %'    },
   { id: 'par60',  label: 'PAR60 %'    },
@@ -962,7 +973,7 @@ const DimensionRankingSection = ({ book, riskMetric, onRiskMetricChange, suggest
     <>
       <section className="tm-phase">
         <header className="tm-phase__hdr">
-          <div className="tm-phase__num">7</div>
+          <div className="tm-phase__num">6</div>
           <div className="tm-phase__title">Dimension ranking</div>
           <Tag tone="info" className="tm-phase__badge">All {rows.length} dimensions · ranked by spread in {metricLabel}</Tag>
           <div className="tm-phase__right" style={{ gap: 10 }}>
@@ -1027,7 +1038,7 @@ const DimensionRankingSection = ({ book, riskMetric, onRiskMetricChange, suggest
 
       <section className="tm-phase">
         <header className="tm-phase__hdr">
-          <div className="tm-phase__num">8</div>
+          <div className="tm-phase__num">7</div>
           <div className="tm-phase__title">Cross-dimensional combinations</div>
           <Tag tone="info" className="tm-phase__badge">Top-3 dimensions · pairwise · {metricLabel}</Tag>
         </header>
@@ -1068,6 +1079,7 @@ const DimensionRankingSection = ({ book, riskMetric, onRiskMetricChange, suggest
 // ─── Main page ───────────────────────────────────────────────────────────────
 const PortfolioRiskProfile = ({ onStep }) => {
   const [book, setBook]                         = useState('all');
+  const stats = RP_STATS_BY_BOOK[book] || RP_STATS_BY_BOOK.all;
   const [compositionMode, setCompMode]          = useState('count');
   const [compositionExplore, setCompositionExp] = useState('interest_rate_type');
   const [heatmapCut, setHeatmapCut]             = useState('product_type');
@@ -1091,12 +1103,12 @@ const PortfolioRiskProfile = ({ onStep }) => {
         <span className="tm-strip__sep">·</span>
         <div className="tm-strip__item">
           <div className="tm-strip__label">Borrowers</div>
-          <div className="tm-strip__value">{fmtCount(RP_UNIQUE_BORROWERS)}</div>
+          <div className="tm-strip__value">{fmtCount(stats.borrowers)}</div>
         </div>
         <span className="tm-strip__sep">·</span>
         <div className="tm-strip__item">
-          <div className="tm-strip__label">Gross book</div>
-          <div className="tm-strip__value">{(RP_GROSS_BOOK_KES / 1e9).toFixed(2)}B KES</div>
+          <div className="tm-strip__label">{stats.grossLabel}</div>
+          <div className="tm-strip__value">{(stats.grossValue / 1e9).toFixed(2)}B KES</div>
         </div>
         <div className="tm-strip__status">● Raw tape · point-in-time</div>
       </div>
@@ -1108,7 +1120,6 @@ const PortfolioRiskProfile = ({ onStep }) => {
                                   onExploreAttrChange={setAttrExploreAttr} onExploreDimChange={setAttrExploreDim} />
       <ConcentrationSection />
       <DisbursementSection        cutDimId={trendCutDim} onCutDimChange={setTrendCutDim} />
-      <StatusMixSection />
       <DimensionRankingSection    book={book} riskMetric={riskMetric} onRiskMetricChange={setRiskMetric}
                                   suggestOpen={suggestOpen} onToggleSuggest={() => setSuggestOpen(v => !v)}
                                   onStep={onStep} />
