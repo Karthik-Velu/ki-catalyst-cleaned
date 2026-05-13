@@ -1,4 +1,4 @@
-/* global React, DATA, Icon, Tag */
+/* global React, DATA, Icon, Tag, InfoTip */
 // ============ Part C — Structuring ============
 // Single file, internal state machine. Screens: Deal Type → Tranche / Term Loan
 // → Waterfall (securitisation only) → Economics + Scenarios.
@@ -53,6 +53,20 @@ function computeIRR(cashflows) {
 }
 
 // ============ Waterfall computation engine ============
+// ─ Eligibility tightness ─
+// Counts active conditions in the eligibility rule set. Tighter rules =
+// lower-ECL / higher-quality replenishment pool.
+//   0 conditions  → factor 1.0 (replenishment same quality as original pool)
+//   3 conditions  → factor 0.91 (~9% lower ECL on replenishment)
+//   8+ conditions → factor 0.76 (~24% lower ECL; capped at 30%)
+function computeEligibilityFactor(rules) {
+  if (!rules || !Array.isArray(rules)) return 1.0;
+  const totalConditions = rules.reduce((s, g) =>
+    s + (g?.conditions?.filter(c => c.value !== '' && c.value != null && (Array.isArray(c.value) ? c.value.length > 0 : true)).length || 0), 0);
+  const tightening = Math.min(0.30, totalConditions * 0.03);
+  return parseFloat((1.0 - tightening).toFixed(4));
+}
+
 function runWaterfallEngine(cfg) {
   const {
     pool, tranches, ocPct, ocTrigger, juniorForm,
@@ -62,10 +76,12 @@ function runWaterfallEngine(cfg) {
     structureMode, revolvingStart, revolvingEnd,
     replenishmentMode, replenishmentPct, replenishmentFixed,
     cashTrap,
+    eligibilityRules,
     conventions = { paymentFrequency: 'Monthly', dayCount: 'Act/365', collectionLagDays: 0, firstPaymentDate: null },
     lossMult = 1.0, cprPct = 0, haircutBps = 0, timing = 'Uniform',
     shockMonth = null, shockPct = 0,
   } = cfg;
+  const eligibilityFactor = computeEligibilityFactor(eligibilityRules);
   // ─ Convention factors ─
   // Day count: Act/360 and 30/360 accrue ~1.39% more interest per period than
   // Act/365 (12 monthly periods × 30 days = 360 vs 365). We approximate by
@@ -107,7 +123,9 @@ function runWaterfallEngine(cfg) {
   let srAccelM = 0;
   const cumLossTriggerPct = cashTrap?.cumLossTriggerPct ?? 100;
   let cumLossKillSwitchHit = false;
-  const monthlyECL = (pool.eclRate / 100) / 12 * lossMult;
+  // effectiveEclRate evolves as replenishment blends in lower-ECL loans
+  // (under tighter eligibility rules) or stays flat (with loose rules).
+  let effectiveEclRate = pool.eclRate;
   const monthlyCPR = cprPct > 0 ? (1 - Math.pow(1 - cprPct / 100, 1/12)) : 0;
   // haircutBps reduces WAC: positive = yield cut (stress); negative = yield uplift.
   const haircut = 1 - (haircutBps / 10000);
@@ -162,7 +180,8 @@ function runWaterfallEngine(cfg) {
     let timingF = 1.0;
     if (timing === 'Front') timingF = m <= 12 ? 1.6 : 0.4;
     else if (timing === 'Back') timingF = m <= 12 ? 0.4 : 1.6;
-    let lossesM = poolBalanceM * monthlyECL * timingF;
+    const periodEclRate = (effectiveEclRate / 100) / 12 * lossMult;
+    let lossesM = poolBalanceM * periodEclRate * timingF;
     if (shockMonth && m === shockMonth) lossesM += poolBalanceM * (shockPct / 100);
     const prepayM = poolBalanceM * monthlyCPR;
 
@@ -362,7 +381,13 @@ function runWaterfallEngine(cfg) {
         case 'residual': cumOriginatorM += paid; if (paid > 0) originatorCashflows.push({ month: m, amount: paid }); break;
       }
     }
-    poolBalanceM = Math.max(0, poolBalanceM - schedPr - prepayM - lossesM + replenish);
+    const remainingAfter = Math.max(0, poolBalanceM - schedPr - prepayM - lossesM);
+    poolBalanceM = Math.max(0, remainingAfter + replenish);
+    // Blend ECL: incoming replenishment carries tighter-eligibility ECL.
+    if (replenish > 0 && poolBalanceM > 0) {
+      const newReplEcl = pool.eclRate * eligibilityFactor;
+      effectiveEclRate = (remainingAfter * effectiveEclRate + replenish * newReplEcl) / poolBalanceM;
+    }
     const sr = trancheState.filter(x=>x.type==='Senior').reduce((s,x)=>s+x.notionalM,0);
     const mz = trancheState.filter(x=>x.type==='Mezzanine').reduce((s,x)=>s+x.notionalM,0);
     const jr = trancheState.filter(x=>x.type==='Junior').reduce((s,x)=>s+x.notionalM,0);
@@ -374,6 +399,7 @@ function runWaterfallEngine(cfg) {
       hasShortfall: Object.values(stepRes).some(s => s.shortfall > 0.01),
       srShortfall: (stepRes.sr_interest?.shortfall || 0) + (stepRes.sr_principal?.shortfall || 0),
       mzShortfall: (stepRes.mz_interest?.shortfall || 0) + (stepRes.mz_principal?.shortfall || 0),
+      poolEclRate: effectiveEclRate,
     });
     if (trancheState.every(x => x.notionalM < 0.01) && m > 12) break;
   }
@@ -413,6 +439,8 @@ function runWaterfallEngine(cfg) {
     cumEisM,
     srAccelM,
     cumLossKillSwitchHit,
+    eligibilityFactor,
+    finalPoolEclRate: effectiveEclRate,
     tranches: trancheState.map(t => ({
       name: t.name, type: t.type, initialM: t.initialM, finalM: t.notionalM,
       cumIntPaidM: t.cumIntPaidM, cumPrPaidM: t.cumPrPaidM,
@@ -731,6 +759,9 @@ const Structuring = ({ currency = 'KES' }) => {
     Math.max(0.001, tranches.filter(t => t.type !== 'Junior' || juniorForm === 'Subordinated Note').reduce((s, t) => s + (t.sizePct/100), 0));
   const spreadOverWAC = partC.pool.wacAnnual - weightedCoupon * 100;
 
+  // Show analyst the current eligibility-rule tightness as a single factor.
+  const eligibilityFactorPreview = computeEligibilityFactor(eligibilityRules);
+
   // Run engine for active scenario
   const buildEngineConfig = (scenarioOverlay = {}) => {
     return {
@@ -746,6 +777,7 @@ const Structuring = ({ currency = 'KES' }) => {
       replenishmentFixed: revolving.replenishmentFixed,
       cashTrap,
       conventions,
+      eligibilityRules,
       ...scenarioOverlay,
     };
   };
@@ -759,7 +791,7 @@ const Structuring = ({ currency = 'KES' }) => {
       }));
     }
     return out;
-  }, [scenarios, tranches, ocPct, ocTrigger, juniorForm, eisEnabled, eisRate, reserveFloor, expenses, priorityRev, priorityAmort, structureMode, revolving, cashTrap]);
+  }, [scenarios, tranches, ocPct, ocTrigger, juniorForm, eisEnabled, eisRate, eisTreatment, reserveFloor, expenses, priorityRev, priorityAmort, structureMode, revolving, cashTrap, conventions, eligibilityRules]);
   const activeEngine = engineByScenario[activeScenarioId];
 
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 1800); };
@@ -828,6 +860,7 @@ const Structuring = ({ currency = 'KES' }) => {
     engine={engineByScenario.base}
     structureMode={structureMode} setStructureMode={setStructureMode} revolving={revolving} setRevolving={setRevolving}
     eligibilityRules={eligibilityRules} setEligibilityRules={setEligibilityRules} filterFields={filterFields}
+    eligibilityFactorPreview={eligibilityFactorPreview}
     conventions={conventions} setConventions={setConventions} expenses={expenses} setExpenses={setExpenses}
     priorityRev={priorityRev} setPriorityRev={setPriorityRev} priorityAmort={priorityAmort} setPriorityAmort={setPriorityAmort}
     activePrioTab={activePrioTab} setActivePrioTab={setActivePrioTab} cashTrap={cashTrap} setCashTrap={setCashTrap}
@@ -996,7 +1029,7 @@ function StructureScreen(props) {
     totalAlloc, allocOK, weightedCoupon, spreadOverWAC,
     engine,
     structureMode, setStructureMode, revolving, setRevolving,
-    eligibilityRules, setEligibilityRules, filterFields,
+    eligibilityRules, setEligibilityRules, filterFields, eligibilityFactorPreview = 1.0,
     conventions, setConventions, expenses, setExpenses,
     priorityRev, setPriorityRev, priorityAmort, setPriorityAmort,
     activePrioTab, setActivePrioTab, cashTrap, setCashTrap,
@@ -1197,15 +1230,15 @@ function StructureScreen(props) {
         <div className="struct-section__title">Over-Collateralisation parameters</div>
         <div className="form-grid form-grid--4">
           <div className="field">
-            <label>OC %</label>
+            <label>OC %<InfoTip>Over-collateralisation. The portion of the pool value NOT issued as notes — pure cushion against losses. Pool 100 with 10% OC = 90 issued as notes, 10 as protection. Higher OC = more protection but lower advance rate to originator.</InfoTip></label>
             <div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.5" value={ocPct} disabled={ro} onChange={e => setOcPct(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div>
           </div>
           <div className="field">
-            <label>Advance rate (derived)</label>
+            <label>Advance rate (derived)<InfoTip>How much cash the originator gets up-front, as a % of pool value. Advance rate = 100% − OC%. A 10% OC means 90% advance rate.</InfoTip></label>
             <div className="mono-num tt-input--readonly">{advanceRate.toFixed(1)}%</div>
           </div>
           <div className="field">
-            <label>OC trigger (× collateral / sr notes)</label>
+            <label>OC trigger<InfoTip>The minimum OC ratio (pool balance ÷ senior+mezz notes). If actual OC falls below this number, the cash trap mechanism activates — residual cashflows that would have gone to the originator are intercepted to protect senior investors. Typical: 1.05× to 1.20×.</InfoTip></label>
             <input className="tt-input tt-input--num" type="number" step="0.05" value={ocTrigger} disabled={ro} onChange={e => setOcTrigger(parseFloat(e.target.value) || 0)} />
           </div>
           {/* Junior note form is now set inline on the junior tranche row's
@@ -1221,9 +1254,9 @@ function StructureScreen(props) {
         </div>
         {eisEnabled && (
           <div className="form-grid form-grid--3">
-            <div className="field"><label>EIS rate (% p.a., suggested {Math.max(0, spreadOverWAC).toFixed(2)}%)</label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.1" value={eisRate} disabled={ro} onChange={e => setEisRate(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div></div>
-            <div className="field"><label>EIS treatment</label><select className="tt-select" value={eisTreatment} disabled={ro} onChange={e => setEisTreatment(e.target.value)}><option>Trap into reserve account</option><option>Release to originator periodically</option></select></div>
-            <div className="field"><label>Reserve floor (% of pool)</label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.1" value={reserveFloor} disabled={ro} onChange={e => setReserveFloor(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div></div>
+            <div className="field"><label>EIS rate (% p.a., suggested {Math.max(0, spreadOverWAC).toFixed(2)}%)<InfoTip>Excess Interest Spread. A dedicated monthly carve-out from pool yield, paid before residual. Formula: pool × EIS rate / 12 − period losses. Lets the originator capture excess spread on a predictable basis instead of relying on the lumpy residual line.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.1" value={eisRate} disabled={ro} onChange={e => setEisRate(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div></div>
+            <div className="field"><label>EIS treatment<InfoTip>What happens to the EIS strip cash each period: <strong>Trap into reserve</strong> diverts it to reserve until cured (builds future cushion). <strong>Release to originator periodically</strong> pays it directly each period — predictable income.</InfoTip></label><select className="tt-select" value={eisTreatment} disabled={ro} onChange={e => setEisTreatment(e.target.value)}><option>Trap into reserve account</option><option>Release to originator periodically</option></select></div>
+            <div className="field"><label>Reserve floor (% of pool)<InfoTip>Target reserve balance maintained throughout the deal, expressed as % of initial pool. The reserve_topup waterfall step diverts cash to reserve until this floor is reached. Provides liquidity for missed coupons.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.1" value={reserveFloor} disabled={ro} onChange={e => setReserveFloor(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div></div>
           </div>
         )}
       </div>
@@ -1280,8 +1313,16 @@ function StructureScreen(props) {
             )}
           </div>
           <div style={{ marginTop: 16 }}>
-            <div className="struct-section__title" style={{ fontSize: 13 }}>Eligible loan criteria for new purchases</div>
-            <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>Pre-filled from approved pool filters. Adjust any conditions that should differ for new loan purchases during the revolving period.</div>
+            <div className="struct-section__title" style={{ fontSize: 13 }}>
+              Eligible loan criteria for new purchases
+              <InfoTip width={300}>These rules constrain which loans can be repurchased during the revolving period. Tighter rules → higher-quality replenishment pool → lower blended ECL over time. The engine applies an eligibility factor of <strong>{eligibilityFactorPreview.toFixed(2)}</strong> to replenishment-pool ECL (1.00 = same as original; lower = tighter).</InfoTip>
+            </div>
+            <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+              Pre-filled from approved pool filters. Adjust any conditions that should differ for new loan purchases during the revolving period.
+              <span style={{ marginLeft: 8, fontWeight: 600, color: eligibilityFactorPreview < 0.95 ? 'var(--good-700)' : 'var(--ink-600)' }}>
+                · Eligibility factor: {eligibilityFactorPreview.toFixed(2)} {eligibilityFactorPreview < 0.85 ? '(very tight — replenishment pool quality much higher)' : eligibilityFactorPreview < 0.95 ? '(moderately tight)' : '(loose — replenishment same quality as original)'}
+              </span>
+            </div>
             <PoolRuleBuilder groups={eligibilityRules} onChange={setEligibilityRules} fields={filterFields} />
           </div>
         </div>
@@ -1291,9 +1332,9 @@ function StructureScreen(props) {
       <div ref={sRefs.conventions} className="struct-section">
         <div className="struct-section__title">Payment frequency & conventions</div>
         <div className="form-grid form-grid--4">
-          <div className="field"><label>Payment frequency</label><select className="tt-select" value={conventions.paymentFrequency} disabled={ro} onChange={e => setConventions({ ...conventions, paymentFrequency: e.target.value })}><option>Monthly</option><option>Quarterly</option></select></div>
-          <div className="field"><label>Day count</label><select className="tt-select" value={conventions.dayCount} disabled={ro} onChange={e => setConventions({ ...conventions, dayCount: e.target.value })}><option>Act/365</option><option>Act/360</option><option>30/360</option></select></div>
-          <div className="field"><label>Collection lag (days)</label><input className="tt-input tt-input--num" type="number" value={conventions.collectionLagDays} disabled={ro} onChange={e => setConventions({ ...conventions, collectionLagDays: parseInt(e.target.value) || 0 })} /></div>
+          <div className="field"><label>Payment frequency<InfoTip>How often tranches pay interest and amortising principal. Less frequent means cash sits at the SPV longer between payments — lower effective realised yield. Indian deals are typically Monthly; sterling/euro deals are often Quarterly.</InfoTip></label><select className="tt-select" value={conventions.paymentFrequency} disabled={ro} onChange={e => setConventions({ ...conventions, paymentFrequency: e.target.value })}><option>Monthly</option><option>Quarterly</option></select></div>
+          <div className="field"><label>Day count<InfoTip>Day-count convention for interest accrual. Act/360 and 30/360 use a 360-day year — they accrue ~1.39% more interest than Act/365. Difference is ~14 bps on a 10% coupon. Bond market norm varies by jurisdiction.</InfoTip></label><select className="tt-select" value={conventions.dayCount} disabled={ro} onChange={e => setConventions({ ...conventions, dayCount: e.target.value })}><option>Act/365</option><option>Act/360</option><option>30/360</option></select></div>
+          <div className="field"><label>Collection lag (days)<InfoTip>Delay between borrowers paying their EMI and the SPV receiving clean collections. Real lag is ~20–30 days for monthly collection cycles. Pushes tranche cashflows later → marginally lower realised IRR.</InfoTip></label><input className="tt-input tt-input--num" type="number" value={conventions.collectionLagDays} disabled={ro} onChange={e => setConventions({ ...conventions, collectionLagDays: parseInt(e.target.value) || 0 })} /></div>
           <div className="field"><label>First payment date</label><input className="tt-input" type="date" value={conventions.firstPaymentDate} disabled={ro} onChange={e => setConventions({ ...conventions, firstPaymentDate: e.target.value })} /></div>
         </div>
       </div>
@@ -1365,10 +1406,10 @@ function StructureScreen(props) {
         <div className="struct-section__title">Cash trap & triggers</div>
         <div className="form-grid form-grid--3">
           <div className="field"><label>OC trigger threshold</label><div className="mono-num tt-input--readonly">{ocTrigger.toFixed(2)}×</div><div className="muted" style={{ fontSize: 10.5, marginTop: 2 }}>Set in OC & EIS above</div></div>
-          <div className="field"><label>Cash trap behaviour</label><select className="tt-select" value={cashTrap.behaviour} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, behaviour: e.target.value })}><option>Trap to reserve until cured</option><option>Accelerate senior amortisation</option><option>Both</option></select></div>
-          <div className="field"><label>Reserve cap (% of pool)</label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.reserveCapPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, reserveCapPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
+          <div className="field"><label>Cash trap behaviour<InfoTip><strong>Trap to reserve until cured:</strong> divert trapped cash to reserve (builds cushion).<br/><strong>Accelerate senior amortisation:</strong> pay down senior principal early instead — senior WAL shortens.<br/><strong>Both:</strong> fill reserve to cap first, then accelerate senior with the remainder.</InfoTip></label><select className="tt-select" value={cashTrap.behaviour} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, behaviour: e.target.value })}><option>Trap to reserve until cured</option><option>Accelerate senior amortisation</option><option>Both</option></select></div>
+          <div className="field"><label>Reserve cap (% of pool)<InfoTip>Maximum reserve balance. Once reserve reaches this cap, excess trapped cash flows to originator (in Trap mode) or to senior pay-down (in Both mode).</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.reserveCapPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, reserveCapPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
           <div className="field" style={{ gridColumn: 'span 2' }}><label>Cure condition</label><textarea className="tt-input" rows={2} value={cashTrap.cureCondition} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cureCondition: e.target.value })} /></div>
-          <div className="field"><label>Cumulative loss trigger</label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.cumLossTriggerPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cumLossTriggerPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
+          <div className="field"><label>Cumulative loss trigger<InfoTip>Kill-switch threshold. Once cumulative pool losses ÷ initial pool ≥ this %, the deal forcibly switches to amortising mode regardless of revolving window. Stops replenishment; all collections accelerate senior. Protects investors when the pool deteriorates faster than expected.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.cumLossTriggerPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cumLossTriggerPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
         </div>
       </div>
 
@@ -1865,7 +1906,7 @@ function TermLoanScreen(props) {
 
         {/* Section 2: Charge Type */}
         <div className="struct-section">
-          <div className="struct-section__title">Charge type</div>
+          <div className="struct-section__title">Charge type<InfoTip width={280}><strong>Fixed charge:</strong> specific receivables in the pool snapshot are pledged as collateral. Borrower can't dispose of or replace them without lender consent. Tighter security but operationally restrictive.<br/><br/><strong>Floating charge:</strong> general security over a class of assets (defined by eligibility rules below). Borrower retains operational freedom; charge crystallises on default.</InfoTip></div>
           <div className="struct-section__sub">First decision for a Term Loan. Determines whether the borrower can replace receivables during the loan term.</div>
           <div className="pill-toggle-group">
             <button className={`pill-toggle-btn ${chargeType === 'fixed' ? 'is-active' : ''}`} disabled={ro} onClick={() => setChargeType('fixed')}>Fixed charge</button>
@@ -1908,8 +1949,8 @@ function TermLoanScreen(props) {
               <div className="struct-section__title">Security parameters</div>
               <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>Covenant configuration is out of scope here — covenants are configured and monitored in Module 7 (ki Monitor).</div>
               <div className="form-grid form-grid--3">
-                <div className="field"><label>ACR floor</label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.05" value={termLoan.acrFloor} disabled={ro} onChange={e => update({ acrFloor: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">×</span></div></div>
-                <div className="field"><label>ACR breach action</label><select className="tt-select" value={termLoan.acrBreachAction} disabled={ro} onChange={e => update({ acrBreachAction: e.target.value })}><option>Cash sweep</option><option>Borrower top-up cash</option><option>Borrower top-up receivables</option><option>Default trigger</option></select></div>
+                <div className="field"><label>ACR floor<InfoTip>Asset Cover Ratio floor = pool collateral ÷ loan outstanding. Minimum cover the lender requires the borrower to maintain. Typical: 1.10× to 1.25×. Falling below triggers the breach action below.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.05" value={termLoan.acrFloor} disabled={ro} onChange={e => update({ acrFloor: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">×</span></div></div>
+                <div className="field"><label>ACR breach action<InfoTip>What happens if ACR falls below floor: <strong>Cash sweep</strong> diverts pool collections to early loan paydown. <strong>Top-up cash:</strong> borrower must add cash. <strong>Top-up receivables:</strong> borrower must add eligible receivables. <strong>Default trigger:</strong> ends the loan after the cure period.</InfoTip></label><select className="tt-select" value={termLoan.acrBreachAction} disabled={ro} onChange={e => update({ acrBreachAction: e.target.value })}><option>Cash sweep</option><option>Borrower top-up cash</option><option>Borrower top-up receivables</option><option>Default trigger</option></select></div>
                 <div className="field"><label>Cure period (days)</label><input className="tt-input tt-input--num" type="number" value={termLoan.curePeriodDays} disabled={ro} onChange={e => update({ curePeriodDays: parseInt(e.target.value) || 0 })} /></div>
               </div>
             </div>

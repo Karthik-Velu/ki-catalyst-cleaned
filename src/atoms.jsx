@@ -90,6 +90,17 @@ const Toggle = ({ on, onChange, labelOn = 'On', labelOff = 'Off' }) => (
   </button>
 );
 
+// ---------- Info tooltip ----------
+// Small (i) icon with on-hover tooltip explaining a term. Use sparingly,
+// next to jargon labels (OC trigger, EIS rate, Cash FD, etc.). Tooltip is
+// CSS-only so it adds no JS state.
+const InfoTip = ({ children, width = 240 }) => (
+  <span className="info-tip" tabIndex={0} role="button" aria-label="More info">
+    <Icon name="info" size={12} />
+    <span className="info-tip__bubble" style={{ width }}>{children}</span>
+  </span>
+);
+
 // ---------- Tile (KPI) ----------
 const Tile = ({ label, value, unit, sub, tone, bar, icon }) => (
   <div className={`tile ${tone ? `tile--${tone}` : ''}`}>
@@ -130,5 +141,5 @@ const Banner = ({ tone = 'info', icon = 'info', children, actions }) => (
 // ---------- Note ----------
 const Note = ({ children }) => <div className="note">{children}</div>;
 
-Object.assign(window, { Icon, Tag, Button, Toggle, Tile, Card, Banner, Note,
+Object.assign(window, { Icon, Tag, Button, Toggle, Tile, Card, Banner, Note, InfoTip,
   PORTFOLIO_DIMS, TM_FILTER_DIMS, LGD_FILTER_DIMS });

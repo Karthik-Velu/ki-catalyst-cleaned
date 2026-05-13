@@ -2618,6 +2618,60 @@
 }
 .tt-select:disabled { background-color: var(--ink-50); color: var(--ink-400); }
 
+/* ─── Selects: ensure options fit horizontally ─── */
+.tt-select {
+  min-width: 165px;
+}
+
+/* ─── Info tooltip (hover/focus) ─── */
+.info-tip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  margin-left: 5px;
+  color: var(--ink-400);
+  cursor: help;
+  position: relative;
+  outline: none;
+}
+.info-tip:hover,
+.info-tip:focus { color: var(--ink-700); }
+.info-tip__bubble {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ink-900, #0f172a);
+  color: #fff;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s, visibility 0.15s;
+  z-index: 1000;
+  text-align: left;
+  font-weight: 400;
+  white-space: normal;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+.info-tip__bubble::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: var(--ink-900, #0f172a);
+}
+.info-tip:hover .info-tip__bubble,
+.info-tip:focus .info-tip__bubble { opacity: 1; visibility: visible; }
+
 .tt-check {
   display: inline-flex;
   align-items: center;
