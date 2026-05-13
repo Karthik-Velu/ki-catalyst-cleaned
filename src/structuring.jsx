@@ -55,7 +55,9 @@ function computeIRR(cashflows) {
 // ============ Waterfall computation engine ============
 function runWaterfallEngine(cfg) {
   const {
-    pool, tranches, ocPct, ocTrigger, juniorForm, eisEnabled, reserveFloor,
+    pool, tranches, ocPct, ocTrigger, juniorForm,
+    eisEnabled, eisRate = 0, eisTreatment = 'Trap into reserve account',
+    reserveFloor,
     expenses, priorityRevolving, priorityAmortising,
     structureMode, revolvingStart, revolvingEnd,
     replenishmentMode, replenishmentPct, replenishmentFixed,
@@ -81,19 +83,38 @@ function runWaterfallEngine(cfg) {
     cumIntPaidM: 0, cumPrPaidM: 0, cumIntShortM: 0, cumPrShortM: 0,
     cashflowsM: [{ month: 0, amount: -pool.outstandingM * (t.sizePct / 100) }],
   }));
+
+  // ─ Junior form bookkeeping ─
+  // Sub Note → junior is a real note (handled by trancheState).
+  // Cash FD   → originator posts FD cash at month 0; drained by losses; release residual at maturity.
+  // FLG       → contingent buffer; drained by losses; each drain = negative cashflow to originator.
+  const juniorTr = trancheState.find(t => t.type === 'Junior');
+  const juniorTrNotional = juniorTr ? juniorTr.initialM : 0;
+  const isSubNote = juniorForm === 'Subordinated Note';
+  const isCashFD  = juniorForm === 'Cash FD';
+  const isFLG     = juniorForm === 'First-Loss Guarantee';
+  let juniorFD     = isCashFD ? juniorTrNotional : 0;
+  let flgBuffer    = isFLG    ? juniorTrNotional : 0;
+  let flgCalledM   = 0;
+
   let poolBalanceM = pool.outstandingM;
   let reserveM = 0;
   let cumLossesM = 0;
   let cumOriginatorM = 0;
   let cumServicerM = 0;
+  let cumEisM = 0;
   let trapEvents = 0;
+  let srAccelM = 0;
+  const cumLossTriggerPct = cashTrap?.cumLossTriggerPct ?? 100;
+  let cumLossKillSwitchHit = false;
   const monthlyECL = (pool.eclRate / 100) / 12 * lossMult;
   const monthlyCPR = cprPct > 0 ? (1 - Math.pow(1 - cprPct / 100, 1/12)) : 0;
   // haircutBps reduces WAC: positive = yield cut (stress); negative = yield uplift.
   const haircut = 1 - (haircutBps / 10000);
   // Apply day-count factor to pool yield accrual.
   const monthlyYield = (pool.wacAnnual / 100 / 12) * haircut * dayCountFactor;
-  const initialNotes = trancheState.filter(t => t.type !== 'Junior' || juniorForm === 'Subordinated Note').reduce((s,t) => s + t.initialM, 0);
+  // Notes base for expense calculations: junior counts only when issued as Sub Note.
+  const initialNotes = trancheState.filter(t => t.type !== 'Junior' || isSubNote).reduce((s,t) => s + t.initialM, 0);
   const tenor = Math.max(...tranches.map(t => t.tenorMonths), 24);
   // Run engine to natural deal-life; safety cap at 50 years to prevent runaway.
   const totalMonths = Math.min(600, tenor + 6);
@@ -105,16 +126,34 @@ function runWaterfallEngine(cfg) {
 
   // ─ Originator upfront cashflow ─
   // Originator transfers the loan book (worth `pool.outstandingM`).
-  // Originator receives cash from external investors equal to the sum of
-  // non-retained tranche notionals (those tranches that were actually sold).
-  // Retained tranches generate periodic cashflows to originator below.
+  // Cash advance from EXTERNAL investors = sum of non-retained notes that were
+  // actually issued and sold. Junior counts as a note only when juniorForm =
+  // Subordinated Note (Cash FD and FLG aren't notes).
+  // Cash FD also requires originator to POST the FD amount as collateral at
+  // month 0 (additional outflow). FLG has no month-0 outflow (contingent only).
   const externalNotesM = trancheState
-    .filter(t => !t.retained && (t.type !== 'Junior' || juniorForm === 'Subordinated Note'))
+    .filter(t => {
+      if (t.retained) return false;
+      if (t.type === 'Junior') return isSubNote;
+      return true;
+    })
     .reduce((s, t) => s + t.initialM, 0);
-  const originatorCashflows = [{ month: 0, amount: externalNotesM - pool.outstandingM }];
+  const fdPostedM = isCashFD ? juniorTrNotional : 0;
+  const originatorCashflows = [{
+    month: 0,
+    amount: externalNotesM - pool.outstandingM - fdPostedM,
+  }];
 
   for (let m = 1; m <= totalMonths; m++) {
-    const isRevolving = structureMode === 'revolving' && m >= revolvingStart && m <= revolvingEnd;
+    // Cumulative loss kill-switch: once cum losses > trigger × initial pool,
+    // force amortising mode for the rest of the deal (no more replenishment).
+    if (!cumLossKillSwitchHit && cumLossesM / pool.outstandingM * 100 >= cumLossTriggerPct) {
+      cumLossKillSwitchHit = true;
+    }
+    const isRevolving = !cumLossKillSwitchHit
+      && structureMode === 'revolving'
+      && m >= revolvingStart
+      && m <= revolvingEnd;
     const order = isRevolving ? priorityRevolving : priorityAmortising;
     // Collections: simplified amortising pool model
     const monthsLeft = Math.max(1, pool.tenorMonthsAvg - m + 1);
@@ -126,6 +165,26 @@ function runWaterfallEngine(cfg) {
     let lossesM = poolBalanceM * monthlyECL * timingF;
     if (shockMonth && m === shockMonth) lossesM += poolBalanceM * (shockPct / 100);
     const prepayM = poolBalanceM * monthlyCPR;
+
+    // First-loss capital absorbs losses BEFORE they hit residual cash:
+    //   Cash FD: drain FD account
+    //   FLG: drain buffer; originator gets called for the drain amount (-ve cashflow)
+    //   Sub Note: junior note balance reduces (handled later in writedown)
+    let fdAbsorbedM = 0, flgAbsorbedM = 0, jrSubNoteWriteDownM = 0;
+    if (isCashFD && juniorFD > 0) {
+      fdAbsorbedM = Math.min(lossesM, juniorFD);
+      juniorFD -= fdAbsorbedM;
+    } else if (isFLG && flgBuffer > 0) {
+      flgAbsorbedM = Math.min(lossesM, flgBuffer);
+      flgBuffer -= flgAbsorbedM;
+      flgCalledM += flgAbsorbedM;
+      if (flgAbsorbedM > 0) originatorCashflows.push({ month: m, amount: -flgAbsorbedM });
+    } else if (isSubNote && juniorTr) {
+      jrSubNoteWriteDownM = Math.min(lossesM, juniorTr.notionalM);
+      juniorTr.notionalM = Math.max(0, juniorTr.notionalM - jrSubNoteWriteDownM);
+    }
+
+    // Residual loss flows through normal P&L (eats into senior/mezz OC cushion).
     const grossCollectionThisMonth = Math.max(0, schedInt + schedPr + prepayM - lossesM);
     // Collection lag: cash from period t arrives in period t + lagMonths.
     collQueue.push(grossCollectionThisMonth);
@@ -208,10 +267,26 @@ function runWaterfallEngine(cfg) {
           const mz = trancheState.filter(x=>x.type==='Mezzanine').reduce((s,x)=>s+x.notionalM,0);
           const oc = (sr + mz) > 0 ? poolBalanceM / (sr + mz) : 999;
           if (oc < ocTrigger) {
-            const cap = pool.outstandingM * (cashTrap.reserveCapPct / 100);
+            const cap = pool.outstandingM * ((cashTrap?.reserveCapPct ?? 5) / 100);
+            const behaviour = cashTrap?.behaviour || 'Trap to reserve until cured';
+            if (behaviour === 'Accelerate senior amortisation') {
+              // Divert all available cash to senior principal early paydown.
+              return cash;
+            }
+            if (behaviour === 'Both') {
+              // Fill reserve first; remainder available for senior accel later.
+              return cash;
+            }
+            // Default: Trap to reserve until cured.
             return Math.min(cash, Math.max(0, cap - reserveM));
           }
           return 0;
+        }
+        case 'eis_strip': {
+          if (!eisEnabled) return 0;
+          // Strip is pool × EIS rate / period, net of period losses.
+          const stripGross = poolBalanceM * ((eisRate || 0) / 100 / 12);
+          return Math.max(0, stripGross - lossesM);
         }
         case 'residual': return cash;
         default: return 0;
@@ -234,7 +309,56 @@ function runWaterfallEngine(cfg) {
         case 'jr_principal': { const x = trancheState.find(t=>t.type==='Junior'); if (x) { x.notionalM = Math.max(0, x.notionalM - paid); x.cumPrPaidM += paid; x.cumPrShortM += shortfall; if (paid > 0) x.cashflowsM.push({ month: m, amount: paid }); } break; }
         case 'reserve_topup': reserveM += paid; break;
         case 'replenishment': replenish = paid; break;
-        case 'cash_trap': if (paid > 0) { reserveM += paid; trapped = paid; trapEvents++; } break;
+        case 'cash_trap': {
+          if (paid <= 0) break;
+          trapEvents++;
+          trapped = paid;
+          const behaviour = cashTrap?.behaviour || 'Trap to reserve until cured';
+          const cap = pool.outstandingM * ((cashTrap?.reserveCapPct ?? 5) / 100);
+          if (behaviour === 'Accelerate senior amortisation') {
+            // Apply trapped cash to senior principal directly.
+            const srTr = trancheState.find(x => x.type === 'Senior');
+            if (srTr) {
+              const reduce = Math.min(paid, srTr.notionalM);
+              srTr.notionalM = Math.max(0, srTr.notionalM - reduce);
+              srTr.cumPrPaidM += reduce;
+              srAccelM += reduce;
+              if (reduce > 0) srTr.cashflowsM.push({ month: m, amount: reduce });
+            }
+          } else if (behaviour === 'Both') {
+            // Fill reserve first up to cap, then accelerate senior with remainder.
+            const toReserve = Math.min(paid, Math.max(0, cap - reserveM));
+            reserveM += toReserve;
+            const toSenior = paid - toReserve;
+            if (toSenior > 0) {
+              const srTr = trancheState.find(x => x.type === 'Senior');
+              if (srTr) {
+                const reduce = Math.min(toSenior, srTr.notionalM);
+                srTr.notionalM = Math.max(0, srTr.notionalM - reduce);
+                srTr.cumPrPaidM += reduce;
+                srAccelM += reduce;
+                if (reduce > 0) srTr.cashflowsM.push({ month: m, amount: reduce });
+              }
+            }
+          } else {
+            // Default: Trap to reserve until cured.
+            reserveM += paid;
+          }
+          break;
+        }
+        case 'eis_strip': {
+          if (paid <= 0) break;
+          cumEisM += paid;
+          const treatment = eisTreatment || 'Trap into reserve account';
+          if (treatment === 'Release to originator periodically') {
+            cumOriginatorM += paid;
+            originatorCashflows.push({ month: m, amount: paid });
+          } else {
+            // Trap into reserve until cured / capped.
+            reserveM += paid;
+          }
+          break;
+        }
         case 'residual': cumOriginatorM += paid; if (paid > 0) originatorCashflows.push({ month: m, amount: paid }); break;
       }
     }
@@ -252,6 +376,13 @@ function runWaterfallEngine(cfg) {
       mzShortfall: (stepRes.mz_interest?.shortfall || 0) + (stepRes.mz_principal?.shortfall || 0),
     });
     if (trancheState.every(x => x.notionalM < 0.01) && m > 12) break;
+  }
+
+  // ─ Cash FD: release residual FD balance back to originator at deal end ─
+  if (isCashFD && juniorFD > 0) {
+    const releaseMonth = periods.length;
+    cumOriginatorM += juniorFD;
+    originatorCashflows.push({ month: releaseMonth, amount: juniorFD });
   }
 
   // Originator: fold in cashflows from EVERY retained tranche.
@@ -276,6 +407,12 @@ function runWaterfallEngine(cfg) {
 
   return {
     periods, cumLossesM, cumOriginatorM, cumServicerM, trapEvents,
+    juniorFDRemainingM: isCashFD ? juniorFD : null,
+    flgBufferRemainingM: isFLG ? flgBuffer : null,
+    flgCalledM: isFLG ? flgCalledM : 0,
+    cumEisM,
+    srAccelM,
+    cumLossKillSwitchHit,
     tranches: trancheState.map(t => ({
       name: t.name, type: t.type, initialM: t.initialM, finalM: t.notionalM,
       cumIntPaidM: t.cumIntPaidM, cumPrPaidM: t.cumPrPaidM,
@@ -600,7 +737,7 @@ const Structuring = ({ currency = 'KES' }) => {
       pool: partC.pool,
       tranches,
       ocPct, ocTrigger, juniorForm,
-      eisEnabled, eisRate, reserveFloor,
+      eisEnabled, eisRate, eisTreatment, reserveFloor,
       expenses, priorityRevolving: priorityRev, priorityAmortising: priorityAmort,
       structureMode,
       revolvingStart: revolving.startMonth, revolvingEnd: revolving.endMonth,
@@ -1013,7 +1150,40 @@ function StructureScreen(props) {
                     <option>Amortising</option><option>Bullet</option>
                   </select>
                 </td>
-                <td><label className="tt-check"><input type="checkbox" checked={!!t.retained} disabled={ro} onChange={e => updateT(i, { retained: e.target.checked })} /></label></td>
+                <td>
+                  {t.type === 'Junior' ? (
+                    (() => {
+                      // 4-state selector that captures both junior form AND retention.
+                      // Cash FD and FLG are always retained by definition.
+                      const value =
+                        juniorForm === 'Cash FD'                ? 'fd' :
+                        juniorForm === 'First-Loss Guarantee'   ? 'flg' :
+                        (t.retained ? 'sub_retained' : 'sub_sold');
+                      const onChange = (v) => {
+                        if (v === 'sub_sold')     { setJuniorForm('Subordinated Note');   updateT(i, { retained: false }); }
+                        else if (v === 'sub_retained') { setJuniorForm('Subordinated Note'); updateT(i, { retained: true }); }
+                        else if (v === 'fd')      { setJuniorForm('Cash FD');             updateT(i, { retained: true }); }
+                        else if (v === 'flg')     { setJuniorForm('First-Loss Guarantee'); updateT(i, { retained: true }); }
+                      };
+                      return (
+                        <select
+                          className="tt-select"
+                          value={value}
+                          disabled={ro}
+                          onChange={e => onChange(e.target.value)}
+                          title="Junior tranche: how is it held / who funds first-loss?"
+                        >
+                          <option value="sub_sold">Sold (Sub Note)</option>
+                          <option value="sub_retained">Retained · Sub Note</option>
+                          <option value="fd">Retained · Cash FD</option>
+                          <option value="flg">Retained · FLG</option>
+                        </select>
+                      );
+                    })()
+                  ) : (
+                    <label className="tt-check"><input type="checkbox" checked={!!t.retained} disabled={ro} onChange={e => updateT(i, { retained: e.target.checked })} /></label>
+                  )}
+                </td>
                 <td><button className="tt-icon-btn" disabled={ro || tranches.length === 1} onClick={() => removeT(i)} title="Remove tranche">×</button></td>
               </tr>
             ))}
@@ -1038,12 +1208,9 @@ function StructureScreen(props) {
             <label>OC trigger (× collateral / sr notes)</label>
             <input className="tt-input tt-input--num" type="number" step="0.05" value={ocTrigger} disabled={ro} onChange={e => setOcTrigger(parseFloat(e.target.value) || 0)} />
           </div>
-          <div className="field">
-            <label>Junior note form</label>
-            <select className="tt-select" value={juniorForm} disabled={ro} onChange={e => setJuniorForm(e.target.value)}>
-              {partC.juniorForms.map(f => <option key={f.id}>{f.id}</option>)}
-            </select>
-          </div>
+          {/* Junior note form is now set inline on the junior tranche row's
+              Retention cell (see tranche table above). Removing the duplicate
+              control here avoids drift between the two. */}
         </div>
       </div>
 
