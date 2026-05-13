@@ -39,8 +39,9 @@ function rankDimsByEclSpread(dims, baselineEcl, seedStr) {
 }
 
 // ─── Build cohorts: top-3 cross-product, filtered by min/max % ───────────────
-function buildKnockoutCohorts(dims, baselineEcl, baselineLoans, seedStr, minPct, maxPct) {
-  const ranked = rankDimsByEclSpread(dims, baselineEcl, seedStr);
+// (loans partition naturally — every loan lands in exactly one cell)
+function buildKnockoutCohorts(dims, baselineEcl, baselineLoans, seedStr, minPct, maxPct, generation) {
+  const ranked = rankDimsByEclSpread(dims, baselineEcl, seedStr + ':' + generation);
   if (ranked.length < 3) return [];
 
   const [d1, d2, d3] = [ranked[0].dim, ranked[1].dim, ranked[2].dim];
@@ -50,10 +51,9 @@ function buildKnockoutCohorts(dims, baselineEcl, baselineLoans, seedStr, minPct,
   let idx = 0;
   valsA.forEach(a => valsB.forEach(b => valsC.forEach(c => {
     const key = a + '|' + b + '|' + c;
-    const h = koHash(key + ':' + seedStr);
+    const h = koHash(key + ':' + seedStr + ':gen' + generation);
     const pctOfPop = parseFloat((0.3 + ((h % 10000) / 10000) * 5.5).toFixed(2));
     if (pctOfPop < minPct || pctOfPop > maxPct) return;
-    // ECL rate: bell around baseline with significant tail
     const eclDelta = (((h >> 4) % 100) - 35) * baselineEcl * 0.025;
     const eclRate = parseFloat(Math.max(0.5, baselineEcl + eclDelta).toFixed(2));
     const loans = Math.max(5, Math.round(baselineLoans * pctOfPop / 100));
@@ -185,8 +185,12 @@ const SuggestKnockoutsPanel = ({
   const [activeTab,  setActiveTab]  = useState('cohort');
   const [objective,  setObjective]  = useState('max_size'); // 'max_size' | 'min_ecl'
   const [constraint, setConstraint] = useState(null);       // dynamic default
-  const [minPct,     setMinPct]     = useState(1);
-  const [maxPct,     setMaxPct]     = useState(5);
+  // Pending (user-editable) vs applied (drives generation)
+  const [pendingMinPct, setPendingMinPct] = useState(1);
+  const [pendingMaxPct, setPendingMaxPct] = useState(5);
+  const [appliedMinPct, setAppliedMinPct] = useState(1);
+  const [appliedMaxPct, setAppliedMaxPct] = useState(5);
+  const [generation, setGeneration] = useState(1);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [autoSelectedIds, setAutoSelectedIds] = useState(new Set());
   const [sortBy,     setSortBy]     = useState('eclRate');
@@ -200,8 +204,8 @@ const SuggestKnockoutsPanel = ({
 
   // Build items per active tab
   const cohorts = useMemo(() =>
-    buildKnockoutCohorts(dims, baselineEcl, baselineLoans, contextSeed, minPct, maxPct),
-    [dims, baselineEcl, baselineLoans, contextSeed, minPct, maxPct]);
+    buildKnockoutCohorts(dims, baselineEcl, baselineLoans, contextSeed, appliedMinPct, appliedMaxPct, generation),
+    [dims, baselineEcl, baselineLoans, contextSeed, appliedMinPct, appliedMaxPct, generation]);
 
   const pairs = useMemo(() =>
     buildKnockoutPairs(dims, baselineEcl, baselineLoans, contextSeed),
@@ -345,24 +349,49 @@ const SuggestKnockoutsPanel = ({
       </div>
 
       {/* ─── Min/Max % controls (cohort tab only) ─── */}
-      {activeTab === 'cohort' && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '8px 14px', borderBottom: '1px solid var(--ink-100)', fontSize: 11 }}>
-          <span className="tm-muted">Cohort population bounds:</span>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            Min %:
-            <input type="number" min={0.1} max={maxPct - 0.5} step={0.5} value={minPct}
-              onChange={e => setMinPct(Math.max(0.1, Math.min(Number(e.target.value), maxPct - 0.5)))}
-              style={{ width: 60, padding: '2px 6px', borderRadius: 4, border: '1px solid var(--ink-200)', fontSize: 11 }} />
-          </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            Max %:
-            <input type="number" min={minPct + 0.5} max={50} step={0.5} value={maxPct}
-              onChange={e => setMaxPct(Math.max(minPct + 0.5, Math.min(Number(e.target.value), 50)))}
-              style={{ width: 60, padding: '2px 6px', borderRadius: 4, border: '1px solid var(--ink-200)', fontSize: 11 }} />
-          </label>
-          <span className="tm-muted" style={{ marginLeft: 'auto' }}>{items.length} cohorts within bounds · split on {cohorts[0]?.splitDims.join(' × ') || '—'}</span>
-        </div>
-      )}
+      {activeTab === 'cohort' && (() => {
+        const isDirty = pendingMinPct !== appliedMinPct || pendingMaxPct !== appliedMaxPct;
+        const handleRecalc = () => {
+          setAppliedMinPct(pendingMinPct);
+          setAppliedMaxPct(pendingMaxPct);
+          setGeneration(g => g + 1);
+          setSelectedIds(new Set());
+          setAutoSelectedIds(new Set());
+        };
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '8px 14px', borderBottom: '1px solid var(--ink-100)', fontSize: 11, flexWrap: 'wrap' }}>
+            <span className="tm-muted">Cohort population bounds:</span>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              Min %:
+              <input type="number" min={0.1} max={pendingMaxPct - 0.5} step={0.5} value={pendingMinPct}
+                onChange={e => setPendingMinPct(Math.max(0.1, Math.min(Number(e.target.value), pendingMaxPct - 0.5)))}
+                style={{ width: 60, padding: '2px 6px', borderRadius: 4, border: '1px solid var(--ink-200)', fontSize: 11 }} />
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              Max %:
+              <input type="number" min={pendingMinPct + 0.5} max={50} step={0.5} value={pendingMaxPct}
+                onChange={e => setPendingMaxPct(Math.max(pendingMinPct + 0.5, Math.min(Number(e.target.value), 50)))}
+                style={{ width: 60, padding: '2px 6px', borderRadius: 4, border: '1px solid var(--ink-200)', fontSize: 11 }} />
+            </label>
+            <Button
+              variant={isDirty ? 'primary' : 'outline'}
+              size="sm"
+              icon="refresh"
+              onClick={handleRecalc}
+            >
+              {generation === 1 && !isDirty ? 'Regenerate cohorts' : isDirty ? 'Recalculate cohorts' : 'Regenerate cohorts'}
+            </Button>
+            {isDirty && (
+              <span style={{ fontSize: 10, color: 'var(--warn-700)', fontStyle: 'italic' }}>
+                Bounds changed — click Recalculate
+              </span>
+            )}
+            <span className="tm-muted" style={{ marginLeft: 'auto' }}>
+              {items.length} cohorts · varied dim subsets (2–4 dims per cohort)
+            </span>
+          </div>
+        );
+      })()}
       {activeTab === 'pair' && (
         <div style={{ padding: '8px 14px', borderBottom: '1px solid var(--ink-100)', fontSize: 11 }} className="tm-muted">
           {items.length} cells · top-3 dimensions combined pairwise: {pairs[0]?.splitDims?.join(' × ') || '—'} (+ other pairs)
