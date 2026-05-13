@@ -10,6 +10,31 @@
 - Additional derived fields require **explicit approval** from the user and must be implemented in the feature-generation module with a clear, documented formula / logic for how the variable is derived.
 - Do not introduce new fields ad-hoc inside UI components.
 
+## Canonical data system
+
+The ingestion layer (Module 1) maps all originator data into a single internal schema before any validation or analytics runs. Downstream modules consume only the canonical schema — never raw originator files.
+
+**Source of truth:** `Module1_DataIngestion_PRD_final.docx` (Section 1.7 — Canonical Internal Schema).
+
+**Six sub-schemas:**
+
+| Sub-schema | Grain | Purpose |
+|---|---|---|
+| `loan_master` | one row per loan | master reference table; all others join via `loan_id` |
+| `loan_performance` | one row per `loan_id` × `period_id` | monthly performance history (DPD, payments, balance) |
+| `borrower_profile` | one row per `borrower_id` | borrower attributes; multiple borrowers per loan possible |
+| `bureau_tradeline` | one row per tradeline per borrower | external credit-bureau data |
+| `transaction_data` | one row per transaction per borrower | M-Pesa / mobile-money / bank-statement data (optional) |
+| `asset_class_extension` | one row per loan | dynamic fields defined in originator YAML (Agri, Vehicle, PAYG, MSME, JLG…) |
+
+**Required vs optional** is recorded per field in the PRD. Cross-field rules (e.g. `disbursed_amount ≤ approved_amount`, balance monotonicity, DPD derivation tolerance) are enforced at ingestion.
+
+**Field registry in the prototype:** `src/filter_bar.jsx → FIELD_REGISTRY`. When adding a new analytics view, look up the field there; if it's missing, check the PRD before adding it (it should exist in the canonical schema or be an approved derived feature).
+
+**UI language:** do NOT expose the words "canonical schema" or "derived feature" to end users. Group fields by sub-schema name in the picker (Loan master, Performance, Borrower, Bureau, Transactions, Asset class). Computed features (e.g. `ki_grade`, `ecl_rate`) can appear under "Computed features" without the word "derived".
+
+**PII handling:** raw national IDs, full names, mobile numbers, registration numbers are PII. They live in a PII-segregated vault, NOT in the canonical schema. The canonical schema carries only the non-PII `identity_ref` token. Never surface PII fields in the filter UI.
+
 ## Phase 1 scope (summary)
 
 > Phase 1 is a **prototype spec** — no production development has happened yet.

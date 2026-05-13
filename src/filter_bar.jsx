@@ -18,27 +18,43 @@
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
 // ============================================================
-// 1. FIELD REGISTRY — canonical + approved derived features
+// 1. FIELD REGISTRY — full canonical schema + computed features
 // ============================================================
-// Each entry carries: type, source ('canonical' | 'derived'), schema,
-// description, distribution (count per value/bin), and computed default bins.
+// Mirrors Module 1 PRD §1.7 (Canonical Internal Schema). Six sub-schemas:
+//   loan_master · loan_performance · borrower_profile · bureau_tradeline
+//   transaction_data · asset_class_extension
+// PII fields (full_name, mobile_number, registration_number, raw national ID)
+// are intentionally excluded — they live in a PII-segregated vault, not the
+// canonical schema.
+//
+// `subSchema` groups fields in the field picker. Computed features live under
+// subSchema = 'computed' and are surfaced without the word "derived".
+
+const SUB_SCHEMAS = [
+  { id: 'loan_master',           label: 'Loan master' },
+  { id: 'loan_performance',      label: 'Performance history' },
+  { id: 'borrower_profile',      label: 'Borrower profile' },
+  { id: 'bureau_tradeline',      label: 'Bureau tradelines' },
+  { id: 'transaction_data',      label: 'Transactions' },
+  { id: 'asset_class_extension', label: 'Asset class extension' },
+  { id: 'computed',              label: 'Computed features' },
+];
 
 const FIELD_REGISTRY = [
-  // ───── Canonical: identifiers ─────
-  { id: 'loan_id', label: 'Loan ID', type: 'identifier', source: 'canonical', schema: 'loan_master',
-    description: 'Unique loan identifier (excluded from filters)' },
+  // ═══════════ loan_master ═══════════
+  { id: 'loan_id', label: 'Loan ID', type: 'identifier', subSchema: 'loan_master',
+    description: 'Primary key — unique within the tape' },
 
-  // ───── Canonical: categorical ─────
-  { id: 'product_type', label: 'Product type', type: 'categorical-small', source: 'canonical', schema: 'loan_master',
-    description: 'Asset class / product category',
+  { id: 'product_type', label: 'Product type', type: 'categorical-small', subSchema: 'loan_master',
+    description: 'Originator product classification',
     values: [
       { value: 'Agricultural', count: 980, pct: 53.1 },
       { value: 'MSME',         count: 612, pct: 33.1 },
       { value: 'Consumer',     count: 255, pct: 13.8 },
     ], nullCount: 0 },
 
-  { id: 'region', label: 'Region', type: 'categorical-small', source: 'canonical', schema: 'borrower_profile',
-    description: 'Geographic region of the borrower',
+  { id: 'geography', label: 'Geography', type: 'categorical-small', subSchema: 'loan_master',
+    description: 'Country or region',
     values: [
       { value: 'Western Kenya', count: 440, pct: 23.8 },
       { value: 'Nairobi',       count: 385, pct: 20.8 },
@@ -48,56 +64,33 @@ const FIELD_REGISTRY = [
       { value: 'Eastern',       count: 152, pct: 8.2  },
     ], nullCount: 0 },
 
-  { id: 'collateral_type', label: 'Collateral type', type: 'categorical-small', source: 'canonical', schema: 'asset_class_extension',
-    description: 'Type of security pledged against the loan',
+  { id: 'currency', label: 'Currency', type: 'categorical-small', subSchema: 'loan_master',
+    description: 'ISO 4217 currency code',
     values: [
-      { value: 'Land title', count: 620, pct: 33.6 },
-      { value: 'Chattel',    count: 480, pct: 26.0 },
-      { value: 'Guarantor',  count: 410, pct: 22.2 },
-      { value: 'Unsecured',  count: 337, pct: 18.2 },
+      { value: 'KES', count: 1847, pct: 100.0 },
     ], nullCount: 0 },
 
-  // ───── Canonical: categorical-large enum ─────
-  { id: 'loan_status', label: 'Loan status', type: 'categorical-large', source: 'canonical', schema: 'loan_performance',
-    description: 'Full lifecycle status as observed on ingest',
+  { id: 'interest_rate_type', label: 'Interest rate type', type: 'categorical-small', subSchema: 'loan_master',
+    description: 'Fixed / Floating / Reducing-balance',
     values: [
-      { value: 'ACTIVE',       count: 12180, pct: 65.9 },
-      { value: 'MATURED',      count: 6840,  pct: 37.0 },
-      { value: 'EARLY_CLOSE',  count: 1120,  pct: 6.1  },
-      { value: 'WRITTEN_OFF',  count: 280,   pct: 1.5  },
-      { value: 'RESTRUCTURED', count: 94,    pct: 0.5  },
-      { value: 'REPOSSESSED',  count: 46,    pct: 0.2  },
-      { value: 'LEGAL',        count: 31,    pct: 0.2  },
-      { value: 'DECEASED',     count: 11,    pct: 0.1  },
-      { value: 'FRAUD',        count: 8,     pct: 0.04 },
+      { value: 'Reducing-balance', count: 1410, pct: 76.3 },
+      { value: 'Fixed',            count: 372,  pct: 20.1 },
+      { value: 'Floating',         count: 65,   pct: 3.5  },
     ], nullCount: 0 },
 
-  // ───── Canonical: numeric ─────
-  { id: 'dpd', label: 'DPD (platform)', type: 'numeric', source: 'canonical', schema: 'loan_performance',
-    description: 'Days past due as computed by platform DPD methodology',
-    unit: 'days', range: [0, 365],
-    histogram: [
-      { lo: 0,    hi: 1,    count: 1148 },
-      { lo: 1,    hi: 30,   count: 306  },
-      { lo: 30,   hi: 60,   count: 190  },
-      { lo: 60,   hi: 90,   count: 121  },
-      { lo: 90,   hi: 180,  count: 56   },
-      { lo: 180,  hi: 365,  count: 26   },
+  { id: 'acquisition_channel', label: 'Acquisition channel', type: 'categorical-small', subSchema: 'loan_master',
+    description: 'Channel through which the loan was acquired',
+    values: [
+      { value: 'Field officer',     count: 712, pct: 38.6 },
+      { value: 'Branch walk-in',    count: 426, pct: 23.1 },
+      { value: 'Digital app',       count: 318, pct: 17.2 },
+      { value: 'Partner / DSA',     count: 224, pct: 12.1 },
+      { value: 'Referral',          count: 104, pct: 5.6  },
+      { value: 'Cooperative group', count: 63,  pct: 3.4  },
     ], nullCount: 0 },
 
-  { id: 'outstanding_bal', label: 'Outstanding balance', type: 'numeric', source: 'canonical', schema: 'loan_master',
-    description: 'Outstanding principal at the cut-off date',
-    unit: 'KES', range: [0, 5000000],
-    histogram: [
-      { lo: 0,       hi: 100000,  count: 280 },
-      { lo: 100000,  hi: 500000,  count: 690 },
-      { lo: 500000,  hi: 1000000, count: 510 },
-      { lo: 1000000, hi: 2000000, count: 270 },
-      { lo: 2000000, hi: 5000000, count: 97  },
-    ], nullCount: 0 },
-
-  { id: 'interest_rate', label: 'Interest rate', type: 'numeric', source: 'canonical', schema: 'loan_master',
-    description: 'Contractual interest rate (% per annum)',
+  { id: 'interest_rate', label: 'Interest rate', type: 'numeric', subSchema: 'loan_master',
+    description: 'Annual interest rate (% p.a.)',
     unit: '%', range: [0, 50],
     histogram: [
       { lo: 0,  hi: 10, count: 142 },
@@ -108,20 +101,51 @@ const FIELD_REGISTRY = [
       { lo: 35, hi: 50, count: 28  },
     ], nullCount: 0 },
 
-  { id: 'remaining_tenure', label: 'Remaining tenure', type: 'numeric', source: 'canonical', schema: 'loan_master',
-    description: 'Months remaining until contractual maturity',
-    unit: 'months', range: [0, 60],
+  { id: 'approved_amount', label: 'Approved amount', type: 'numeric', subSchema: 'loan_master',
+    description: 'Sanctioned loan amount in originator currency',
+    unit: 'KES', range: [0, 6000000],
     histogram: [
-      { lo: 0,  hi: 6,  count: 198 },
-      { lo: 6,  hi: 12, count: 411 },
-      { lo: 12, hi: 18, count: 542 },
-      { lo: 18, hi: 24, count: 386 },
-      { lo: 24, hi: 36, count: 244 },
-      { lo: 36, hi: 60, count: 66  },
+      { lo: 0,       hi: 100000,  count: 260 },
+      { lo: 100000,  hi: 500000,  count: 660 },
+      { lo: 500000,  hi: 1000000, count: 530 },
+      { lo: 1000000, hi: 2000000, count: 290 },
+      { lo: 2000000, hi: 6000000, count: 107 },
     ], nullCount: 0 },
 
-  // ───── Canonical: date ─────
-  { id: 'disbursement_date', label: 'Disbursement date', type: 'date', source: 'canonical', schema: 'loan_master',
+  { id: 'disbursed_amount', label: 'Disbursed amount', type: 'numeric', subSchema: 'loan_master',
+    description: 'Actual disbursed amount (≤ approved_amount)',
+    unit: 'KES', range: [0, 5000000],
+    histogram: [
+      { lo: 0,       hi: 100000,  count: 280 },
+      { lo: 100000,  hi: 500000,  count: 690 },
+      { lo: 500000,  hi: 1000000, count: 510 },
+      { lo: 1000000, hi: 2000000, count: 270 },
+      { lo: 2000000, hi: 5000000, count: 97  },
+    ], nullCount: 0 },
+
+  { id: 'loan_term_months', label: 'Loan term', type: 'numeric', subSchema: 'loan_master',
+    description: 'Contractual tenor in months',
+    unit: 'months', range: [0, 84],
+    histogram: [
+      { lo: 0,  hi: 6,  count: 124 },
+      { lo: 6,  hi: 12, count: 354 },
+      { lo: 12, hi: 24, count: 712 },
+      { lo: 24, hi: 36, count: 446 },
+      { lo: 36, hi: 60, count: 178 },
+      { lo: 60, hi: 84, count: 33  },
+    ], nullCount: 0 },
+
+  { id: 'recovery_amount', label: 'Recovery amount', type: 'numeric', subSchema: 'loan_master',
+    description: 'Cumulative recovered after write-off',
+    unit: 'KES', range: [0, 2000000],
+    histogram: [
+      { lo: 0,      hi: 50000,   count: 198 },
+      { lo: 50000,  hi: 200000,  count: 56  },
+      { lo: 200000, hi: 500000,  count: 18  },
+      { lo: 500000, hi: 2000000, count: 8   },
+    ], nullCount: 1567 },
+
+  { id: 'disbursement_date', label: 'Disbursement date', type: 'date', subSchema: 'loan_master',
     description: 'Date the loan was originated',
     range: ['2021-03-14', '2026-02-28'],
     histogram: [
@@ -131,107 +155,397 @@ const FIELD_REGISTRY = [
       { period: '2024', count: 499 },
     ], nullCount: 0 },
 
-  // ───── Canonical: hierarchical ─────
-  { id: 'geo_hierarchy', label: 'Geography (drill-down)', type: 'hierarchical', source: 'canonical', schema: 'borrower_profile',
-    description: 'Country → Region → District hierarchy',
-    tree: [
-      { value: 'Kenya', count: 1847, children: [
-        { value: 'Western Kenya', count: 440, children: [
-          { value: 'Kakamega', count: 180 }, { value: 'Bungoma', count: 160 }, { value: 'Vihiga', count: 100 },
-        ]},
-        { value: 'Nairobi', count: 385 },
-        { value: 'Rift Valley', count: 340, children: [
-          { value: 'Eldoret', count: 150 }, { value: 'Nakuru', count: 130 }, { value: 'Kitale', count: 60 },
-        ]},
-        { value: 'Nyanza', count: 290 },
-        { value: 'Coast', count: 240 },
-        { value: 'Eastern', count: 152 },
-      ]},
-    ], nullCount: 0 },
+  { id: 'restructure_date', label: 'Restructure date', type: 'date', subSchema: 'loan_master',
+    description: 'Date the loan was restructured (if applicable)',
+    range: ['2022-01-15', '2025-12-30'],
+    histogram: [
+      { period: '2022', count: 12 }, { period: '2023', count: 31 },
+      { period: '2024', count: 38 }, { period: '2025', count: 13 },
+    ], nullCount: 1753 },
 
-  // ───── Derived (feature-gen, approved) ─────
-  { id: 'ki_grade', label: 'ki grade', type: 'ordinal', source: 'derived', schema: 'feature_gen.risk_grade',
-    description: 'ML-derived risk grade (A best → F worst). Formula: ki score ML PD model output, banded into 6 buckets.',
+  { id: 'write_off_date', label: 'Write-off date', type: 'date', subSchema: 'loan_master',
+    description: 'Date the loan was written off',
+    range: ['2022-04-20', '2026-02-12'],
+    histogram: [
+      { period: '2022', count: 38 }, { period: '2023', count: 89 },
+      { period: '2024', count: 96 }, { period: '2025', count: 57 },
+    ], nullCount: 1567 },
+
+  { id: 'top_up_flag', label: 'Top-up loan', type: 'boolean', subSchema: 'loan_master',
+    description: 'True if this row represents a top-up disbursement',
     values: [
-      { value: 'A', count: 312, pct: 16.9 },
-      { value: 'B', count: 480, pct: 26.0 },
-      { value: 'C', count: 498, pct: 27.0 },
-      { value: 'D', count: 320, pct: 17.3 },
-      { value: 'E', count: 180, pct: 9.7  },
-      { value: 'F', count: 57,  pct: 3.1  },
+      { value: 'Yes', count: 142,  pct: 7.7  },
+      { value: 'No',  count: 1705, pct: 92.3 },
     ], nullCount: 0 },
 
-  { id: 'dpd_bucket', label: 'DPD bucket', type: 'ordinal', source: 'derived', schema: 'feature_gen.dpd_band',
-    description: 'Canonical DPD bucket (locked from M2-A8 ECL definition). Cannot be redefined as a view — see ki_grade for view-layer DPD bands.',
+  { id: 'restructured_flag', label: 'Restructured', type: 'boolean', subSchema: 'loan_master',
+    description: 'Loan terms modified post-disbursement',
+    values: [
+      { value: 'Yes', count: 94,   pct: 5.1  },
+      { value: 'No',  count: 1753, pct: 94.9 },
+    ], nullCount: 0 },
+
+  { id: 'write_off_flag', label: 'Written off', type: 'boolean', subSchema: 'loan_master',
+    description: 'Loan has been written off',
+    values: [
+      { value: 'Yes', count: 280,  pct: 15.2 },
+      { value: 'No',  count: 1567, pct: 84.8 },
+    ], nullCount: 0 },
+
+  { id: 'disbursement_tranche_number', label: 'Tranche number', type: 'ordinal', subSchema: 'loan_master',
+    description: 'Sequential tranche number for multi-tranche disbursements',
+    values: [
+      { value: '1', count: 1705, pct: 92.3 },
+      { value: '2', count: 108,  pct: 5.8  },
+      { value: '3', count: 28,   pct: 1.5  },
+      { value: '4+',count: 6,    pct: 0.3  },
+    ], nullCount: 0 },
+
+  { id: 'branch_code', label: 'Branch code', type: 'categorical-large', subSchema: 'loan_master',
+    description: 'Originator branch / disbursement unit',
+    values: [
+      { value: 'NBO-CBD',     count: 218, pct: 11.8 }, { value: 'NBO-WEST',    count: 167, pct: 9.0  },
+      { value: 'NBO-EAST',    count: 142, pct: 7.7  }, { value: 'KSM-MAIN',    count: 130, pct: 7.0  },
+      { value: 'ELD-MAIN',    count: 118, pct: 6.4  }, { value: 'NKR-MAIN',    count: 108, pct: 5.8  },
+      { value: 'MSA-NYALI',   count: 96,  pct: 5.2  }, { value: 'KKG-MAIN',    count: 84,  pct: 4.5  },
+      { value: 'KSI-MAIN',    count: 76,  pct: 4.1  }, { value: 'KTL-MAIN',    count: 68,  pct: 3.7  },
+      { value: 'NYE-MAIN',    count: 60,  pct: 3.2  }, { value: 'EMB-MAIN',    count: 52,  pct: 2.8  },
+      { value: 'MRA-MAIN',    count: 48,  pct: 2.6  }, { value: 'GRG-MAIN',    count: 44,  pct: 2.4  },
+      { value: 'BMB-MAIN',    count: 40,  pct: 2.2  }, { value: 'KSM-DUNGA',   count: 36,  pct: 1.9  },
+      { value: 'NKR-PIPELINE',count: 32,  pct: 1.7  }, { value: 'KCA-MAIN',    count: 28,  pct: 1.5  },
+      { value: 'MGD-MAIN',    count: 24,  pct: 1.3  }, { value: 'WJR-MAIN',    count: 20,  pct: 1.1  },
+      { value: 'Other (24)',  count: 256, pct: 13.9 },
+    ], nullCount: 0 },
+
+  // ═══════════ loan_performance ═══════════
+  { id: 'period_id', label: 'Period (month)', type: 'date', subSchema: 'loan_performance',
+    description: 'Reporting period end date (typically month-end)',
+    range: ['2021-03-31', '2026-02-28'],
+    histogram: [
+      { period: '2024-Q1', count: 4180 }, { period: '2024-Q2', count: 4220 },
+      { period: '2024-Q3', count: 4260 }, { period: '2024-Q4', count: 4290 },
+      { period: '2025-Q1', count: 4320 }, { period: '2025-Q2', count: 4350 },
+      { period: '2025-Q3', count: 4380 }, { period: '2025-Q4', count: 4410 },
+      { period: '2026-Q1', count: 2940 },
+    ], nullCount: 0 },
+
+  { id: 'days_past_due', label: 'Days past due', type: 'numeric', subSchema: 'loan_performance',
+    description: 'DPD as computed by the platform (derived if not supplied)',
+    unit: 'days', range: [0, 365],
+    histogram: [
+      { lo: 0,   hi: 1,   count: 1148 },
+      { lo: 1,   hi: 30,  count: 306  },
+      { lo: 30,  hi: 60,  count: 190  },
+      { lo: 60,  hi: 90,  count: 121  },
+      { lo: 90,  hi: 180, count: 56   },
+      { lo: 180, hi: 365, count: 26   },
+    ], nullCount: 0 },
+
+  { id: 'outstanding_principal', label: 'Outstanding principal', type: 'numeric', subSchema: 'loan_performance',
+    description: 'Remaining principal balance at period end',
+    unit: 'KES', range: [0, 5000000],
+    histogram: [
+      { lo: 0,       hi: 100000,  count: 280 },
+      { lo: 100000,  hi: 500000,  count: 690 },
+      { lo: 500000,  hi: 1000000, count: 510 },
+      { lo: 1000000, hi: 2000000, count: 270 },
+      { lo: 2000000, hi: 5000000, count: 97  },
+    ], nullCount: 0 },
+
+  { id: 'total_due', label: 'Total due (period)', type: 'numeric', subSchema: 'loan_performance',
+    description: 'Total scheduled repayment for the period (principal + interest + fees)',
+    unit: 'KES', range: [0, 200000],
+    histogram: [
+      { lo: 0,     hi: 10000,  count: 412 }, { lo: 10000, hi: 25000, count: 612 },
+      { lo: 25000, hi: 50000,  count: 486 }, { lo: 50000, hi: 100000,count: 246 },
+      { lo: 100000,hi: 200000, count: 91  },
+    ], nullCount: 0 },
+
+  { id: 'total_paid', label: 'Total paid (period)', type: 'numeric', subSchema: 'loan_performance',
+    description: 'Total amount actually collected in the period',
+    unit: 'KES', range: [0, 200000],
+    histogram: [
+      { lo: 0,     hi: 10000,  count: 538 }, { lo: 10000, hi: 25000, count: 596 },
+      { lo: 25000, hi: 50000,  count: 432 }, { lo: 50000, hi: 100000,count: 198 },
+      { lo: 100000,hi: 200000, count: 83  },
+    ], nullCount: 0 },
+
+  { id: 'prepayment_amount', label: 'Prepayment amount', type: 'numeric', subSchema: 'loan_performance',
+    description: 'Amount paid above total_due (early repayment indicator)',
+    unit: 'KES', range: [0, 500000],
+    histogram: [
+      { lo: 0,     hi: 5000,   count: 1542 },
+      { lo: 5000,  hi: 25000,  count: 184  },
+      { lo: 25000, hi: 100000, count: 89   },
+      { lo: 100000,hi: 500000, count: 32   },
+    ], nullCount: 0 },
+
+  { id: 'restructured_this_period', label: 'Restructured this period', type: 'boolean', subSchema: 'loan_performance',
+    description: 'True if the loan was restructured in this reporting period',
+    values: [
+      { value: 'Yes', count: 31,   pct: 1.7  },
+      { value: 'No',  count: 1816, pct: 98.3 },
+    ], nullCount: 0 },
+
+  // ═══════════ borrower_profile ═══════════
+  { id: 'borrower_role', label: 'Borrower role', type: 'categorical-small', subSchema: 'borrower_profile',
+    description: 'primary / co_borrower / guarantor',
+    values: [
+      { value: 'primary',     count: 1847, pct: 64.2 },
+      { value: 'co_borrower', count: 712,  pct: 24.7 },
+      { value: 'guarantor',   count: 319,  pct: 11.1 },
+    ], nullCount: 0 },
+
+  { id: 'borrower_type', label: 'Borrower type', type: 'categorical-small', subSchema: 'borrower_profile',
+    description: 'individual / business',
+    values: [
+      { value: 'individual', count: 1318, pct: 71.4 },
+      { value: 'business',   count: 529,  pct: 28.6 },
+    ], nullCount: 0 },
+
+  { id: 'gender', label: 'Gender', type: 'categorical-small', subSchema: 'borrower_profile',
+    description: 'Borrower gender (where collected)',
+    values: [
+      { value: 'M',     count: 781, pct: 59.3 },
+      { value: 'F',     count: 512, pct: 38.8 },
+      { value: 'Other', count: 25,  pct: 1.9  },
+    ], nullCount: 529 },
+
+  { id: 'date_of_birth', label: 'Date of birth', type: 'date', subSchema: 'borrower_profile',
+    description: 'Used for age-based eligibility rules (individuals only)',
+    range: ['1955-01-01', '2005-12-31'],
+    histogram: [
+      { period: '1955-1969', count: 124 }, { period: '1970-1979', count: 286 },
+      { period: '1980-1989', count: 412 }, { period: '1990-1999', count: 380 },
+      { period: '2000-2005', count: 116 },
+    ], nullCount: 529 },
+
+  { id: 'entity_type', label: 'Entity type', type: 'categorical-small', subSchema: 'borrower_profile',
+    description: 'Sole proprietor / Partnership / Limited (business borrowers)',
+    values: [
+      { value: 'Sole proprietor', count: 296, pct: 56.0 },
+      { value: 'Partnership',     count: 142, pct: 26.8 },
+      { value: 'Limited',         count: 91,  pct: 17.2 },
+    ], nullCount: 1318 },
+
+  { id: 'industry_code', label: 'Industry code', type: 'categorical-large', subSchema: 'borrower_profile',
+    description: 'Industry classification (business borrowers)',
+    values: [
+      { value: 'Agri-crops',       count: 94 }, { value: 'Agri-livestock', count: 62 },
+      { value: 'Retail',           count: 88 }, { value: 'Food services',  count: 54 },
+      { value: 'Transport',        count: 48 }, { value: 'Manufacturing',  count: 41 },
+      { value: 'Construction',     count: 38 }, { value: 'Personal services',count: 32 },
+      { value: 'Wholesale',        count: 28 }, { value: 'Education',      count: 18 },
+      { value: 'Healthcare',       count: 14 }, { value: 'Other',          count: 12 },
+    ], nullCount: 1318 },
+
+  // ═══════════ bureau_tradeline ═══════════
+  { id: 'total_credit_facilities', label: 'Total credit facilities', type: 'numeric', subSchema: 'bureau_tradeline',
+    description: 'Total facilities across all lenders (borrower-level)',
+    unit: 'count', range: [0, 20],
+    histogram: [
+      { lo: 0, hi: 2,  count: 612 }, { lo: 2, hi: 5,  count: 798 },
+      { lo: 5, hi: 10, count: 326 }, { lo: 10,hi: 20, count: 111 },
+    ], nullCount: 0 },
+
+  { id: 'total_outstanding_bureau', label: 'Total outstanding (bureau)', type: 'numeric', subSchema: 'bureau_tradeline',
+    description: 'Total outstanding across all bureau-reported facilities',
+    unit: 'KES', range: [0, 10000000],
+    histogram: [
+      { lo: 0,       hi: 100000,   count: 412 },
+      { lo: 100000,  hi: 500000,   count: 698 },
+      { lo: 500000,  hi: 2000000,  count: 526 },
+      { lo: 2000000, hi: 10000000, count: 211 },
+    ], nullCount: 0 },
+
+  { id: 'current_dpd_bureau', label: 'Current DPD (bureau)', type: 'numeric', subSchema: 'bureau_tradeline',
+    description: 'DPD on this tradeline as of bureau report date',
+    unit: 'days', range: [0, 365],
+    histogram: [
+      { lo: 0,   hi: 30,  count: 1280 }, { lo: 30,  hi: 60, count: 168 },
+      { lo: 60,  hi: 90,  count: 124 },  { lo: 90,  hi: 180,count: 76 },
+      { lo: 180, hi: 365, count: 32 },
+    ], nullCount: 167 },
+
+  { id: 'worst_dpd_ever_tradeline', label: 'Worst DPD ever', type: 'numeric', subSchema: 'bureau_tradeline',
+    description: 'Historical maximum DPD ever recorded for this tradeline',
+    unit: 'days', range: [0, 720],
+    histogram: [
+      { lo: 0,   hi: 30,  count: 982 }, { lo: 30,  hi: 90, count: 412 },
+      { lo: 90,  hi: 180, count: 286 }, { lo: 180, hi: 360,count: 124 },
+      { lo: 360, hi: 720, count: 43 },
+    ], nullCount: 0 },
+
+  { id: 'account_status_bureau', label: 'Bureau account status', type: 'categorical-small', subSchema: 'bureau_tradeline',
+    description: 'Current / Written_off / Restructured / Closed',
+    values: [
+      { value: 'Current',     count: 1380, pct: 74.7 },
+      { value: 'Restructured',count: 184,  pct: 10.0 },
+      { value: 'Written_off', count: 167,  pct: 9.0  },
+      { value: 'Closed',      count: 116,  pct: 6.3  },
+    ], nullCount: 0 },
+
+  { id: 'lender_name', label: 'Lender name', type: 'categorical-large', subSchema: 'bureau_tradeline',
+    description: 'Lender holding the tradeline',
+    values: [
+      { value: 'KCB Bank',         count: 312 }, { value: 'Equity Bank',     count: 286 },
+      { value: 'Co-op Bank',       count: 198 }, { value: 'NCBA',            count: 174 },
+      { value: 'Family Bank',      count: 142 }, { value: 'Stanbic',         count: 118 },
+      { value: 'Absa',             count: 96  }, { value: 'I&M',             count: 82  },
+      { value: 'M-Shwari',         count: 78  }, { value: 'KCB M-Pesa',      count: 62  },
+      { value: 'Branch',           count: 54  }, { value: 'Tala',            count: 48  },
+      { value: 'Faulu',            count: 42  }, { value: 'SMEP',            count: 36  },
+      { value: 'Other (18)',       count: 119 },
+    ], nullCount: 0 },
+
+  { id: 'bureau_report_date', label: 'Bureau report date', type: 'date', subSchema: 'bureau_tradeline',
+    description: 'Date the bureau report was generated',
+    range: ['2024-01-15', '2026-04-30'],
+    histogram: [
+      { period: '2024', count: 482 }, { period: '2025', count: 786 },
+      { period: '2026', count: 579 },
+    ], nullCount: 0 },
+
+  // ═══════════ transaction_data (optional sub-schema) ═══════════
+  { id: 'transaction_type', label: 'Transaction type', type: 'categorical-small', subSchema: 'transaction_data',
+    description: 'M-Pesa / bank_transfer / cash / other',
+    values: [
+      { value: 'M-Pesa',        count: 18420, pct: 62.1 },
+      { value: 'bank_transfer', count: 6840,  pct: 23.1 },
+      { value: 'cash',          count: 3260,  pct: 11.0 },
+      { value: 'other',         count: 1140,  pct: 3.8  },
+    ], nullCount: 0 },
+
+  { id: 'channel', label: 'Payment channel', type: 'categorical-small', subSchema: 'transaction_data',
+    description: 'MPESA / Airtel Money / ATM / Branch / etc.',
+    values: [
+      { value: 'MPESA',        count: 16210 }, { value: 'Airtel Money',  count: 2210 },
+      { value: 'ATM',          count: 3140 },  { value: 'Branch',        count: 4280 },
+      { value: 'Online banking',count: 2620 }, { value: 'POS',           count: 1200 },
+    ], nullCount: 0 },
+
+  { id: 'transaction_amount', label: 'Transaction amount', type: 'numeric', subSchema: 'transaction_data',
+    description: 'Positive for credits, negative for debits',
+    unit: 'KES', range: [-200000, 200000],
+    histogram: [
+      { lo: -200000, hi: -10000, count: 4280 }, { lo: -10000, hi: 0,     count: 8120 },
+      { lo: 0,       hi: 10000,  count: 9840 }, { lo: 10000,  hi: 50000, count: 5460 },
+      { lo: 50000,   hi: 200000, count: 1960 },
+    ], nullCount: 0 },
+
+  { id: 'transaction_date', label: 'Transaction date', type: 'date', subSchema: 'transaction_data',
+    description: 'Date of the transaction',
+    range: ['2024-01-01', '2026-05-12'],
+    histogram: [
+      { period: '2024', count: 9820 }, { period: '2025', count: 12140 },
+      { period: '2026', count: 7700 },
+    ], nullCount: 0 },
+
+  // ═══════════ asset_class_extension ═══════════
+  { id: 'collateral_type', label: 'Collateral type', type: 'categorical-small', subSchema: 'asset_class_extension',
+    description: 'Type of security pledged against the loan',
+    values: [
+      { value: 'Land title', count: 620, pct: 33.6 },
+      { value: 'Chattel',    count: 480, pct: 26.0 },
+      { value: 'Guarantor',  count: 410, pct: 22.2 },
+      { value: 'Unsecured',  count: 337, pct: 18.2 },
+    ], nullCount: 0 },
+
+  { id: 'crop_type', label: 'Crop type (Agri)', type: 'categorical-small', subSchema: 'asset_class_extension',
+    description: 'Primary crop — agri extension only',
+    values: [
+      { value: 'Maize',     count: 312 }, { value: 'Tea',        count: 184 },
+      { value: 'Coffee',    count: 142 }, { value: 'Horticulture',count: 168 },
+      { value: 'Dairy',     count: 96  }, { value: 'Sugarcane',  count: 78  },
+    ], nullCount: 867 },
+
+  { id: 'cooperative_member_flag', label: 'Cooperative member', type: 'boolean', subSchema: 'asset_class_extension',
+    description: 'Borrower is a member of a recognised cooperative',
+    values: [
+      { value: 'Yes', count: 612,  pct: 33.1 },
+      { value: 'No',  count: 1235, pct: 66.9 },
+    ], nullCount: 0 },
+
+  { id: 'group_loan_flag', label: 'Group loan (JLG)', type: 'boolean', subSchema: 'asset_class_extension',
+    description: 'Joint-liability group loan',
+    values: [
+      { value: 'Yes', count: 184,  pct: 10.0 },
+      { value: 'No',  count: 1663, pct: 90.0 },
+    ], nullCount: 0 },
+
+  // ═══════════ computed features ═══════════
+  { id: 'ki_grade', label: 'ki grade', type: 'ordinal', subSchema: 'computed',
+    description: 'ML risk grade (A best → F worst) — ki score PD model output, banded',
+    values: [
+      { value: 'A', count: 312, pct: 16.9 }, { value: 'B', count: 480, pct: 26.0 },
+      { value: 'C', count: 498, pct: 27.0 }, { value: 'D', count: 320, pct: 17.3 },
+      { value: 'E', count: 180, pct: 9.7  }, { value: 'F', count: 57,  pct: 3.1  },
+    ], nullCount: 0 },
+
+  { id: 'dpd_bucket', label: 'DPD bucket', type: 'ordinal', subSchema: 'computed',
+    description: 'Locked DPD bucket from the ECL definition (M2-A8)',
     values: [
       { value: 'Current (0)', count: 1148, pct: 62.2 },
       { value: '1–30d',       count: 306,  pct: 16.6 },
       { value: '31–60d',      count: 190,  pct: 10.3 },
       { value: '61–90d',      count: 121,  pct: 6.5  },
       { value: '90+d',        count: 82,   pct: 4.4  },
-    ], nullCount: 0,
-    canonicalBins: true /* user can layer view bins, not override */ },
+    ], nullCount: 0, canonicalBins: true },
 
-  { id: 'origination_year', label: 'Origination year', type: 'ordinal', source: 'derived', schema: 'feature_gen.vintage',
-    description: 'Calendar year of disbursement.',
+  { id: 'origination_year', label: 'Origination year', type: 'ordinal', subSchema: 'computed',
+    description: 'Calendar year of disbursement',
     values: [
-      { value: '2021', count: 320, pct: 17.3 },
-      { value: '2022', count: 410, pct: 22.2 },
-      { value: '2023', count: 618, pct: 33.5 },
-      { value: '2024', count: 499, pct: 27.0 },
+      { value: '2021', count: 320, pct: 17.3 }, { value: '2022', count: 410, pct: 22.2 },
+      { value: '2023', count: 618, pct: 33.5 }, { value: '2024', count: 499, pct: 27.0 },
     ], nullCount: 0 },
 
-  { id: 'ticket_size_band', label: 'Ticket size band', type: 'ordinal', source: 'derived', schema: 'feature_gen.ticket_band',
-    description: 'Outstanding balance banded into 5 ranges. Derived from outstanding_bal.',
+  { id: 'ticket_size_band', label: 'Ticket size band', type: 'ordinal', subSchema: 'computed',
+    description: 'Outstanding balance banded into 5 ranges',
     values: [
-      { value: '< 100K',    count: 280, pct: 15.2 },
-      { value: '100K–500K', count: 690, pct: 37.4 },
-      { value: '500K–1M',   count: 510, pct: 27.6 },
-      { value: '1M–2M',     count: 270, pct: 14.6 },
+      { value: '< 100K',    count: 280, pct: 15.2 }, { value: '100K–500K', count: 690, pct: 37.4 },
+      { value: '500K–1M',   count: 510, pct: 27.6 }, { value: '1M–2M',     count: 270, pct: 14.6 },
       { value: '> 2M',      count: 97,  pct: 5.3  },
     ], nullCount: 0 },
 
-  { id: 'is_written_off', label: 'Is written-off', type: 'boolean', source: 'derived', schema: 'feature_gen.flags',
-    description: 'Loan is in WRITTEN_OFF status.',
-    values: [
-      { value: 'Yes', count: 280,  pct: 1.5  },
-      { value: 'No',  count: 1567, pct: 84.8 },
-    ], nullCount: 0 },
-
-  { id: 'is_par30', label: 'Is PAR30', type: 'boolean', source: 'derived', schema: 'feature_gen.flags',
-    description: 'Loan has DPD ≥ 30 at the cut-off date.',
+  { id: 'is_par30', label: 'Is PAR30', type: 'boolean', subSchema: 'computed',
+    description: 'DPD ≥ 30 at the cut-off date',
     values: [
       { value: 'Yes', count: 263,  pct: 14.2 },
       { value: 'No',  count: 1584, pct: 85.8 },
     ], nullCount: 0 },
 
-  { id: 'is_default', label: 'Is in default', type: 'boolean', source: 'derived', schema: 'feature_gen.flags',
-    description: 'Loan meets the locked default definition (DPD ≥ 90 OR special status).',
+  { id: 'is_default', label: 'Is in default', type: 'boolean', subSchema: 'computed',
+    description: 'Meets the locked default definition (DPD ≥ 90 OR special status)',
     values: [
       { value: 'Yes', count: 138,  pct: 7.5  },
       { value: 'No',  count: 1709, pct: 92.5 },
     ], nullCount: 0 },
 
-  { id: 'ecl_rate', label: 'ECL rate (loan-level)', type: 'numeric', source: 'derived', schema: 'feature_gen.ecl',
-    description: 'Expected Credit Loss as % of outstanding. Formula: PD × LGD × EAD.',
+  { id: 'ecl_rate', label: 'ECL rate (loan-level)', type: 'numeric', subSchema: 'computed',
+    description: 'Expected Credit Loss as % of outstanding · PD × LGD × EAD',
     unit: '%', range: [0, 100],
     histogram: [
-      { lo: 0,  hi: 1,   count: 821 },
-      { lo: 1,  hi: 4,   count: 562 },
-      { lo: 4,  hi: 8,   count: 244 },
-      { lo: 8,  hi: 15,  count: 121 },
+      { lo: 0,  hi: 1,   count: 821 }, { lo: 1,  hi: 4,   count: 562 },
+      { lo: 4,  hi: 8,   count: 244 }, { lo: 8,  hi: 15,  count: 121 },
       { lo: 15, hi: 100, count: 99  },
     ], nullCount: 0 },
 
-  { id: 'age_on_book_months', label: 'Age on book', type: 'numeric', source: 'derived', schema: 'feature_gen.vintage',
-    description: 'Months elapsed since disbursement (cut-off minus disbursement_date).',
+  { id: 'age_on_book_months', label: 'Age on book', type: 'numeric', subSchema: 'computed',
+    description: 'Months elapsed since disbursement (cut-off minus disbursement_date)',
     unit: 'months', range: [0, 60],
     histogram: [
-      { lo: 0,  hi: 6,  count: 264 },
-      { lo: 6,  hi: 12, count: 411 },
-      { lo: 12, hi: 24, count: 612 },
-      { lo: 24, hi: 36, count: 386 },
+      { lo: 0,  hi: 6,  count: 264 }, { lo: 6,  hi: 12, count: 411 },
+      { lo: 12, hi: 24, count: 612 }, { lo: 24, hi: 36, count: 386 },
       { lo: 36, hi: 60, count: 174 },
+    ], nullCount: 0 },
+
+  { id: 'remaining_tenure', label: 'Remaining tenure', type: 'numeric', subSchema: 'computed',
+    description: 'Months remaining until maturity (loan_term_months − age_on_book)',
+    unit: 'months', range: [0, 60],
+    histogram: [
+      { lo: 0,  hi: 6,  count: 198 }, { lo: 6,  hi: 12, count: 411 },
+      { lo: 12, hi: 18, count: 542 }, { lo: 18, hi: 24, count: 386 },
+      { lo: 24, hi: 36, count: 244 }, { lo: 36, hi: 60, count: 66  },
     ], nullCount: 0 },
 ];
 
@@ -769,9 +1083,11 @@ const FilterChipSummary = (filter) => {
 
 const FieldPicker = ({ onPick, onClose, excludeIds = [] }) => {
   const [query, setQuery] = useState('');
-  const canonical = filterableFields().filter(f => f.source === 'canonical' && !excludeIds.includes(f.id));
-  const derived   = filterableFields().filter(f => f.source === 'derived'   && !excludeIds.includes(f.id));
-  const match = (f) => !query || f.label.toLowerCase().includes(query.toLowerCase()) || f.id.toLowerCase().includes(query.toLowerCase());
+  const match = (f) => !query
+    || f.label.toLowerCase().includes(query.toLowerCase())
+    || f.id.toLowerCase().includes(query.toLowerCase())
+    || (f.description || '').toLowerCase().includes(query.toLowerCase());
+  const available = filterableFields().filter(f => !excludeIds.includes(f.id) && match(f));
 
   return (
     <div className="fb-picker" onClick={e => e.stopPropagation()}>
@@ -780,34 +1096,23 @@ const FieldPicker = ({ onPick, onClose, excludeIds = [] }) => {
         <button className="fb-picker__close" onClick={onClose}><Icon name="x" size={12} /></button>
       </div>
       <div className="fb-picker__body">
-        <div className="fb-picker__group">
-          <div className="fb-picker__group-title">Canonical schema</div>
-          {canonical.filter(match).map(f => (
-            <button key={f.id} className="fb-picker__row" onClick={() => onPick(f)}>
-              <span className="fb-picker__row-label">{f.label}</span>
-              <span className={`fb-type-pill fb-type-pill--${f.type}`}>{f.type}</span>
-              <span className="fb-picker__row-desc">{f.description}</span>
-            </button>
-          ))}
-          {canonical.filter(match).length === 0 && <div className="fb-empty-note">no match</div>}
-        </div>
-        <div className="fb-picker__group">
-          <div className="fb-picker__group-title">
-            Derived features
-            <span className="fb-picker__group-hint">approved · feature-gen module</span>
-          </div>
-          {derived.filter(match).map(f => (
-            <button key={f.id} className="fb-picker__row" onClick={() => onPick(f)}>
-              <span className="fb-picker__row-label">{f.label}</span>
-              <span className={`fb-type-pill fb-type-pill--${f.type}`}>{f.type}</span>
-              <span className="fb-picker__row-desc">{f.description}</span>
-            </button>
-          ))}
-          {derived.filter(match).length === 0 && <div className="fb-empty-note">no match</div>}
-        </div>
-      </div>
-      <div className="fb-picker__foot">
-        <span><Icon name="info" size={11} /> Bins are view-layer only — they do not recompute PD/LGD/ECL.</span>
+        {SUB_SCHEMAS.map(sub => {
+          const fields = available.filter(f => f.subSchema === sub.id);
+          if (fields.length === 0) return null;
+          return (
+            <div key={sub.id} className="fb-picker__group">
+              <div className="fb-picker__group-title">{sub.label}</div>
+              {fields.map(f => (
+                <button key={f.id} className="fb-picker__row" onClick={() => onPick(f)}>
+                  <span className="fb-picker__row-label">{f.label}</span>
+                  <span className={`fb-type-pill fb-type-pill--${f.type}`}>{f.type}</span>
+                  <span className="fb-picker__row-desc">{f.description}</span>
+                </button>
+              ))}
+            </div>
+          );
+        })}
+        {available.length === 0 && <div className="fb-empty-note">No matching fields</div>}
       </div>
     </div>
   );
@@ -817,10 +1122,8 @@ const FilterChip = ({ filter, onEdit, onRemove }) => {
   const f = getField(filter.fieldId);
   if (!f) return null;
   return (
-    <div className={`fb-chip fb-chip--${f.source}`} onClick={onEdit}>
-      <span className={`fb-chip__src-dot fb-chip__src-dot--${f.source}`} title={f.source} />
+    <div className="fb-chip" onClick={onEdit}>
       <span className="fb-chip__label">{f.label}</span>
-      <span className="fb-chip__sep">:</span>
       <span className="fb-chip__value">{FilterChipSummary(filter)}</span>
       <button className="fb-chip__remove" onClick={e => { e.stopPropagation(); onRemove(); }} title="Remove filter">
         <Icon name="x" size={10} />
@@ -839,7 +1142,6 @@ const BinEditorPanel = ({ filter, onChange, onClose, onRemove }) => {
           <div className="fb-editor__title">
             <span className="fb-editor__field-label">{f.label}</span>
             <span className={`fb-type-pill fb-type-pill--${f.type}`}>{f.type}</span>
-            <span className={`fb-src-pill fb-src-pill--${f.source}`}>{f.source}</span>
           </div>
           <div className="fb-editor__desc">{f.description}</div>
         </div>

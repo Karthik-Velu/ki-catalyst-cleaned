@@ -42,30 +42,29 @@
 .fb-bar__add { border-style: dashed; }
 .fb-bar__clear { color: var(--bad-600, #b91c1c); }
 
-/* ─── Chips ─── */
+/* ─── Chips — clean tag look once a filter is configured ─── */
 .fb-chip {
-  display: inline-flex; align-items: center; gap: 5px;
-  background: var(--bg-elev-2, #f3f4f6);
+  display: inline-flex; align-items: center; gap: 6px;
+  background: #fff;
   border: 1px solid var(--line-200, #e5e7eb);
-  border-radius: 16px;
-  padding: 3px 8px 3px 6px;
+  border-radius: 5px;
+  padding: 3px 4px 3px 9px;
   font-size: 11.5px;
   color: var(--ink-800, #1f2937);
   cursor: pointer;
   transition: border-color 120ms, background 120ms;
 }
-.fb-chip:hover { border-color: var(--amber-500, #d97706); background: #fff; }
-.fb-chip__src-dot {
-  width: 6px; height: 6px; border-radius: 50%; flex: none;
+.fb-chip:hover { border-color: var(--ink-400, #9ca3af); background: var(--bg-elev-0, #fafafa); }
+.fb-chip__label { font-weight: 500; color: var(--ink-700, #374151); }
+.fb-chip__value {
+  font-weight: 600; color: var(--ink-900, #111827);
+  padding-left: 6px; border-left: 1px solid var(--line-100, #f0f1f3);
 }
-.fb-chip__src-dot--canonical { background: #2563eb; }
-.fb-chip__src-dot--derived   { background: #d97706; }
-.fb-chip__label { font-weight: 600; }
-.fb-chip__sep   { color: var(--ink-300, #9ca3af); }
-.fb-chip__value { font-family: var(--font-mono, ui-monospace); font-size: 10.5px; }
 .fb-chip__remove {
-  border: none; background: transparent; cursor: pointer; padding: 1px;
-  color: var(--ink-400, #9ca3af); border-radius: 50%;
+  border: none; background: transparent; cursor: pointer; padding: 2px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--ink-400, #9ca3af); border-radius: 3px;
+  margin-left: 1px;
 }
 .fb-chip__remove:hover { color: var(--bad-600, #b91c1c); background: #fee2e2; }
 
@@ -118,12 +117,6 @@
 .fb-type-pill--ordinal           { background: #e0e7ff; color: #4338ca; }
 .fb-type-pill--hierarchical      { background: #ffedd5; color: #c2410c; }
 
-.fb-src-pill {
-  font-size: 9px; font-weight: 600; text-transform: uppercase;
-  padding: 1px 6px; border-radius: 4px;
-}
-.fb-src-pill--canonical { background: #dbeafe; color: #1d4ed8; }
-.fb-src-pill--derived   { background: #fed7aa; color: #c2410c; }
 
 /* ─── Editor popover ─── */
 .fb-editor {
