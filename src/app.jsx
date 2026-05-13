@@ -1,6 +1,6 @@
 /* global React, ReactDOM, Topbar, StepperSidebar, RailSidebar, AnalyticsTabs, Tweaks,
    DpdConfig, DpdDelta, TapeSummary, EclComputation, PartPlaceholder,
-   TransitionMatrix, BookSegmentation, VintageCurves, KiScoreML, LgdConfig,
+   TransitionMatrix, BookSegmentation, VintageCurves, KiScoreML, LgdConfig, PortfolioRiskProfile,
    PoolOptimizer, FilterEngine, DraftPools, PoolWorkbench, PoolModeSelector, PoolReview, Structuring,
    Icon, Tag, DATA */
 // ============ App root ============
@@ -11,6 +11,7 @@ const VIEW_TITLES = {
   'dpd-config':     { cat: 'DPD methodology',     title: 'DPD Configuration',      sub: 'Choose allocation method, anchor rule, and optional modifiers for DPD computation.', story: 'M2-A1' },
   'dpd-delta':      { cat: 'DPD methodology',     title: 'DPD Delta Report',       sub: 'Compare platform-computed DPD against originator-reported DPD. Sign off on methodology.', story: 'M2-A2' },
   'book-seg':       { cat: 'Portfolio analytics', title: 'Book Segmentation',      sub: '9 segmentation cuts locked for Part A analytics — inherited by Transition Matrix, Vintage Curves, and ECL.', story: 'M2-A3p' },
+  'risk-profile':   { cat: 'Portfolio analytics', title: 'Portfolio Risk Profile', sub: 'Rank all portfolio dimensions by risk spread. Discover high-signal segmentation axes before configuring TM, Vintage, and LGD.', story: 'M2-A3r' },
   'tm':             { cat: 'Portfolio analytics', title: 'Transition Matrix',      sub: 'Explore DPD bucket transitions, configure definition of default, finalise ECL computation basis, and run Calculate PD.', story: 'M2-A4' },
   'vintage':        { cat: 'Portfolio analytics', title: 'Vintage Curves',         sub: 'Default rate by cohort age (months on book), computed on matured train set.', story: 'M2-A5' },
   'ki-score':       { cat: 'Portfolio analytics', title: 'ki score ML PD',         sub: 'Pre-built ML models applied to the active book for loan-level PD scores.', story: 'M2-A6' },
@@ -114,6 +115,7 @@ const App = () => {
         case 'tape-summary':  return <TapeSummary />;
         case 'tape-schedule': return <TapeSummary />;
         case 'book-seg':      return <BookSegmentation onStep={setStep} />;
+        case 'risk-profile':  return <PortfolioRiskProfile onStep={setStep} />;
         case 'tm':            return <TransitionMatrix onStep={setStep} onProceed={() => setStep('vintage')} />;
         case 'vintage':       return <VintageCurves onStep={setStep} />;
         case 'ki-score':      return <KiScoreML />;

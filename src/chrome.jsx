@@ -42,6 +42,7 @@ const STEP_ICONS = {
   'dpd-config': 'settings',
   'dpd-delta': 'alert',
   'book-seg': 'stack',
+  'risk-profile': 'sparkles',
   'tm': 'table',
   'vintage': 'bar',
   'ki-score': 'gauge',

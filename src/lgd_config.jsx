@@ -1,4 +1,4 @@
-/* global React, Card, Banner, Button, Tag, Icon, Tile, FilterBar, DATA, MultiSelect, SuggestSegmentsPanel, LGD_FILTER_DIMS, PORTFOLIO_DIMS */
+/* global React, Card, Banner, Button, Tag, Icon, Tile, FilterBar, DATA, MultiSelect, SuggestSegmentsPanel, SuggestCohortsPanel, LGD_FILTER_DIMS, PORTFOLIO_DIMS */
 // ============ LGD Configuration (M2-A7) ============
 // Recovery curves → Flat/Segmented LGD → Finalise
 // Reuses tm-* CSS classes for visual consistency
@@ -190,6 +190,7 @@ const LgdConfig = ({ onStep } = {}) => {
   const [hoverCurve, setHoverCurve] = useState(null);
   const [filters, setFilters] = useState(() => Object.fromEntries(LGD_SEG_KEYS.map(k => [k, []])));
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [cohortsOpen, setCohortsOpen] = useState(false);
 
   // ---- Phase 2 state ----
   // Action chosen relative to the backend recommendation
@@ -294,6 +295,9 @@ const LgdConfig = ({ onStep } = {}) => {
             <Button variant={suggestOpen ? 'primary' : 'outline'} size="sm" onClick={() => setSuggestOpen(v => !v)}>
               {suggestOpen ? '✕ Hide suggestions' : '✨ Suggest segments'}
             </Button>
+            <Button variant={cohortsOpen ? 'primary' : 'outline'} size="sm" icon="sparkles" onClick={() => setCohortsOpen(v => !v)}>
+              {cohortsOpen ? '✕ Hide cohorts' : 'Suggest Cohorts'}
+            </Button>
           </div>
         </header>
         <div className="tm-phase__body">
@@ -341,6 +345,24 @@ const LgdConfig = ({ onStep } = {}) => {
                   setSegDim(s.dims[0]);
                   setSegOverrides({});
                   setSuggestOpen(false);
+                }}
+              />
+
+              <SuggestCohortsPanel
+                open={cohortsOpen}
+                onClose={() => setCohortsOpen(false)}
+                dims={LGD_SEGMENT_DIMS}
+                metricLabel="Recovery rate"
+                metricUnit="%"
+                higherIsBetter={true}
+                portfolioBaseline={PORTFOLIO_TERMINAL_RATE * 100}
+                contextSeed={`lgd-cohorts:${discountRate}:${recoveryWindow}`}
+                totalLoans={PORTFOLIO_WRITE_OFFS}
+                onUseSuggestion={(s) => {
+                  setLgdAction('segment');
+                  setSegDim(s.dims[0]);
+                  setSegOverrides({});
+                  setCohortsOpen(false);
                 }}
               />
 

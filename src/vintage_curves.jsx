@@ -1,4 +1,4 @@
-/* global React, Card, Button, Tag, Icon, Tile, FilterBar, DATA, SuggestSegmentsPanel */
+/* global React, Card, Button, Tag, Icon, Tile, FilterBar, DATA, SuggestSegmentsPanel, SuggestCohortsPanel */
 // ============ Vintage Curves (M2-A5) ============
 // Collection curves + PD inference, 3-phase layout
 // Reuses tm-* CSS classes for visual consistency
@@ -209,6 +209,8 @@ const VintageCurves = ({ onStep } = {}) => {
 
   // Suggest segments panel
   const [suggestOpen, setSuggestOpen] = useState(false);
+  // Suggest cohorts panel
+  const [cohortsOpen, setCohortsOpen] = useState(false);
 
   // granularity-aware cohort list
   const cohortList = cohortGranul === 'quarterly' ? ALL_Q_COHORTS : ALL_M_COHORTS;
@@ -323,6 +325,9 @@ const VintageCurves = ({ onStep } = {}) => {
             <Button variant={suggestOpen ? 'primary' : 'outline'} size="sm" onClick={() => setSuggestOpen(v => !v)}>
               {suggestOpen ? '✕ Hide suggestions' : '✨ Suggest segments'}
             </Button>
+            <Button variant={cohortsOpen ? 'primary' : 'outline'} size="sm" icon="sparkles" onClick={() => setCohortsOpen(v => !v)}>
+              {cohortsOpen ? '✕ Hide cohorts' : 'Suggest Cohorts'}
+            </Button>
             <div className="tm-seg">
               <button type="button" className={curveMode === 'collection' ? 'tm-seg__btn tm-seg__btn--active' : 'tm-seg__btn'} onClick={() => setCurveMode('collection')}>Collection</button>
               <button type="button" className={curveMode === 'pd' ? 'tm-seg__btn tm-seg__btn--active' : 'tm-seg__btn'} onClick={() => setCurveMode('pd')}>PD Inference</button>
@@ -361,6 +366,23 @@ const VintageCurves = ({ onStep } = {}) => {
               setSegCuts(s.dims);
               setComputed(false); setVcFinalised(false);
               setSuggestOpen(false);
+            }}
+          />
+
+          <SuggestCohortsPanel
+            open={cohortsOpen}
+            onClose={() => setCohortsOpen(false)}
+            dims={VC_FILTER_DIMS}
+            metricLabel={curveMode === 'pd' ? 'Cum. default rate' : '1 − Collection rate'}
+            metricUnit="%"
+            higherIsBetter={false}
+            portfolioBaseline={curveMode === 'pd' ? 12.4 : (100 - 88.6)}
+            contextSeed={`vc-cohorts:${curveMode}`}
+            totalLoans={4200}
+            onUseSuggestion={(s) => {
+              setSegCuts(s.dims);
+              setComputed(false); setVcFinalised(false);
+              setCohortsOpen(false);
             }}
           />
 

@@ -35,8 +35,9 @@ const DATA = {
       { id: 'dpd-delta',    label: 'DPD Delta Report',   story: 'M2-A2', state: 'done',    meta: 'Signed off' },
     ]},
     { group: 'Portfolio analytics', items: [
-      { id: 'book-seg',     label: 'Book Segmentation',  story: 'M2-A3p', state: 'current',   meta: '8,240 matured · 12,180 active' },
-      { id: 'tm',           label: 'Transition Matrix',  story: 'M2-A4', state: 'current', meta: 'Draft — recompute pending' },
+      { id: 'book-seg',      label: 'Book Segmentation',       story: 'M2-A3p', state: 'current', meta: '8,240 matured · 12,180 active' },
+      { id: 'risk-profile',  label: 'Portfolio Risk Profile',  story: 'M2-A3r', state: 'current', meta: 'Dimension & cohort risk ranking' },
+      { id: 'tm',            label: 'Transition Matrix',       story: 'M2-A4',  state: 'current', meta: 'Draft — recompute pending' },
       { id: 'vintage',      label: 'Vintage Curves',     story: 'M2-A5', state: 'current', meta: 'Draft' },
       { id: 'lgd-config',   label: 'LGD Configuration',  story: 'M2-A7', state: 'current', meta: 'Draft' },
     ]},

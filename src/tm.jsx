@@ -1,4 +1,4 @@
-/* global React, Card, Banner, Button, Tag, Icon, Toggle, FilterBar, DATA, SuggestSegmentsPanel */
+/* global React, Card, Banner, Button, Tag, Icon, Toggle, FilterBar, DATA, SuggestSegmentsPanel, SuggestCohortsPanel */
 // ============ Transition Matrix (M2-A4) ============
 // Addresses review comments:
 // · Fully editable DPD bucket chain (lower/upper bounds, add/remove, reorder) — NO Default pill
@@ -903,6 +903,8 @@ const TransitionMatrix = ({ onStep } = {}) => {
 
   // Suggest segments panel (cure rate analysis is a tab inside)
   const [suggestOpen, setSuggestOpen] = useState(false);
+  // Suggest cohorts panel (3-mode risk discovery)
+  const [cohortsOpen, setCohortsOpen] = useState(false);
 
   /** First month-end portfolio snapshot for the “from” state; paired with gap → second snapshot (not loan disbursement / Orig. cohort). */
   const [tmFromSnapshotMonth, setTmFromSnapshotMonth] = useState('2023-01');
@@ -1065,6 +1067,9 @@ const TransitionMatrix = ({ onStep } = {}) => {
             <Button variant={suggestOpen ? 'primary' : 'outline'} size="sm" onClick={() => setSuggestOpen(v => !v)}>
               {suggestOpen ? '✕ Hide suggestions' : '✨ Suggest segments'}
             </Button>
+            <Button variant={cohortsOpen ? 'primary' : 'outline'} size="sm" icon="sparkles" onClick={() => setCohortsOpen(v => !v)}>
+              {cohortsOpen ? '✕ Hide cohorts' : 'Suggest Cohorts'}
+            </Button>
             <Button variant={mobOn ? 'primary' : 'outline'} size="sm" onClick={() => setMobOn(v => !v)}>
               {mobOn ? '⏱️ MOB View On' : '⏱️ Enable MOB View'}
             </Button>
@@ -1138,6 +1143,25 @@ const TransitionMatrix = ({ onStep } = {}) => {
                     />
                   ),
                 }]}
+              />
+
+              <SuggestCohortsPanel
+                open={cohortsOpen}
+                onClose={() => setCohortsOpen(false)}
+                dims={FILTER_DIMS}
+                metricLabel="12m PD"
+                metricUnit="%"
+                higherIsBetter={false}
+                portfolioBaseline={9.4}
+                contextSeed={`tm:${tmFromSnapshotMonth}:${transitionLag}`}
+                totalLoans={4200}
+                onUseSuggestion={(s) => {
+                  setCalcBasis('segment');
+                  setCalcCuts(s.dims);
+                  setPdResults(null);
+                  setValResults(null);
+                  setCohortsOpen(false);
+                }}
               />
 
               <div className="tm-tmwin">
