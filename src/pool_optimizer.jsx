@@ -1,4 +1,4 @@
-/* global React, Button, Icon, Tag, Card, Banner, FilterBar, DATA */
+/* global React, Button, Icon, Tag, Card, Banner, DATA */
 // ============ M2-B4 Pool Optimizer ============
 const { useState, useRef } = React;
 
@@ -191,7 +191,6 @@ const PoolOptimizer = ({ onApplyToFilter }) => {
 
   return (
     <div className="optimizer">
-      <FilterBar pageId="pool-optimizer" />
       <PoolOptimizerStrip portfolio={portfolio} />
 
       <div className="optimizer-config">

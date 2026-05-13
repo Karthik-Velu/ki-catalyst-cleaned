@@ -1,4 +1,4 @@
-/* global React, Icon, Tag, Button, Card, Banner, FilterBar, DATA */
+/* global React, Icon, Tag, Button, Card, Banner, DATA */
 // M2-B0r · Pool Review — segment-first ECL analysis
 // Flags are based on ECL rate per segment (Product × DPD band).
 // Primary action: swap out an entire segment; loan-level swap is secondary fine-tuning.
@@ -324,8 +324,6 @@ const PoolReview = ({ onContinue, onChangeMode } = {}) => {
 
   return (
     <div className="prv">
-
-      <FilterBar pageId="pool-review" />
 
       {/* ===== Status strip ===== */}
       <div className="prv__strip">

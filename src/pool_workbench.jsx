@@ -1,4 +1,4 @@
-/* global React, Button, Icon, Tag, Card, Banner, FilterBar, DATA */
+/* global React, Button, Icon, Tag, Card, Banner, DATA */
 // ============ Unified Pool Workbench ============
 // Replaces separate Pool Optimizer / Filter Engine / Draft Pools stages.
 // Drafts are tabs; filter rules are the canvas; optimizer feeds suggestions in;
@@ -1173,8 +1173,6 @@ const PoolWorkbench = () => {
       </div>
 
       <EclChip />
-
-      <FilterBar pageId="pool-workbench" />
 
       {/* ─── Two-pane workspace ─── */}
       <div className={`wb-grid${railExpanded ? ' wb-grid--expanded' : ''}`}>
