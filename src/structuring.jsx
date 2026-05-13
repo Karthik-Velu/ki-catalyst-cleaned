@@ -111,6 +111,7 @@ function runWaterfallEngine(cfg) {
     eligibilityRules,
     conventions = { paymentFrequency: 'Monthly', dayCount: 'Act/365', collectionLagDays: 0, firstPaymentDate: null },
     lossMult = 1.0, cprPct = 0, haircutBps = 0, timing = 'Uniform',
+    timingPivotMonth = 12,
     shockMonth = null, shockPct = 0,
   } = cfg;
   const eligibilityFactor = computeEligibilityFactor(eligibilityRules);
@@ -210,8 +211,8 @@ function runWaterfallEngine(cfg) {
     const schedInt = poolBalanceM * monthlyYield;
     const schedPr = isRevolving ? poolBalanceM * 0.04 : poolBalanceM / monthsLeft;
     let timingF = 1.0;
-    if (timing === 'Front') timingF = m <= 12 ? 1.6 : 0.4;
-    else if (timing === 'Back') timingF = m <= 12 ? 0.4 : 1.6;
+    if (timing === 'Front') timingF = m <= timingPivotMonth ? 1.6 : 0.4;
+    else if (timing === 'Back') timingF = m <= timingPivotMonth ? 0.4 : 1.6;
     const periodEclRate = (effectiveEclRate / 100) / 12 * lossMult;
     let lossesM = poolBalanceM * periodEclRate * timingF;
     if (shockMonth && m === shockMonth) lossesM += poolBalanceM * (shockPct / 100);
@@ -498,65 +499,155 @@ function runTermLoanEngine(cfg) {
   const {
     pool, loanAmountM, advanceRate, couponPa, tenorMonths, repaymentType,
     acrFloor, costOfFundsPa,
+    chargeType = 'fixed',
+    acrBreachAction = 'Cash sweep',
+    curePeriodDays = 30,
+    originationFee = 0,
+    prepaymentPenalty = 0,
     dayCount = 'Act/365',
+    repaymentFrequency = 'Monthly',
+    eligibilityRules,
     lossMult = 1.0, cprPct = 0, haircutBps = 0, timing = 'Uniform',
+    timingPivotMonth = 12,
     shockMonth = null, shockPct = 0,
   } = cfg;
   // Day count: Act/360 and 30/360 accrue ~1.39% more interest per period.
   const dayCountFactor = dayCount === 'Act/360' || dayCount === '30/360' ? 365 / 360 : 1.0;
-  const monthlyECL = (pool.eclRate / 100) / 12 * lossMult;
+  // Payment frequency: tranches accrue monthly but pay only on these months.
+  const paymentsPerYear = repaymentFrequency === 'Quarterly' ? 4 : repaymentFrequency === 'Annual' ? 1 : 12;
+  const payEveryNMonths = 12 / paymentsPerYear;
+  // Floating charge: replenishment quality factor (similar to securitisation).
+  const eligibilityFactor = chargeType === 'floating'
+    ? computeEligibilityFactor(eligibilityRules)
+    : 1.0;
+  let effectiveEclRate = pool.eclRate;
   const monthlyCPR = cprPct > 0 ? (1 - Math.pow(1 - cprPct / 100, 1/12)) : 0;
-  // haircutBps reduces WAC: positive = yield cut (stress); negative = yield uplift.
+  // haircutBps reduces WAC.
   const haircut = 1 - (haircutBps / 10000);
   const poolMonthlyYield = (pool.wacAnnual / 100 / 12) * haircut * dayCountFactor;
   const loanMonthlyRate = (couponPa / 100 / 12) * dayCountFactor;
   let loanBalanceM = loanAmountM;
   let poolBalanceM = pool.outstandingM;
-  const lenderCashflows = [{ month: 0, amount: -loanAmountM }];
+  // Origination fee: reduces day-0 lender cashflow (deducted at disbursement).
+  const originationFeeM = loanAmountM * (originationFee / 100);
+  const lenderCashflows = [{ month: 0, amount: -loanAmountM + originationFeeM }];
   const periods = [];
   let acrBreaches = 0;
+  let consecutiveBreaches = 0;
+  const curePeriodMonths = Math.max(1, Math.ceil(curePeriodDays / 30));
   let cumPoolLossesM = 0;
+  let cumPrepayPenaltyM = 0;
+  let defaultTriggered = false;
+  let defaultMonth = null;
   for (let m = 1; m <= tenorMonths + 1; m++) {
+    if (defaultTriggered) break;
     const opening = loanBalanceM;
-    let interestM, principalM;
+    let interestM, principalM, prepayPenaltyM = 0;
+    const isPayMonth = m % payEveryNMonths === 0 || m === tenorMonths;
     if (repaymentType === 'Bullet') {
-      interestM = opening * loanMonthlyRate;
+      interestM = isPayMonth ? opening * loanMonthlyRate * payEveryNMonths : 0;
       principalM = m === tenorMonths ? opening : 0;
     } else if (repaymentType === 'Equal P+I') {
       const r = loanMonthlyRate;
       const n = tenorMonths;
       const emi = loanAmountM * r * Math.pow(1+r, n) / (Math.pow(1+r, n) - 1);
-      interestM = opening * r;
-      principalM = Math.min(opening, emi - interestM);
+      interestM = isPayMonth ? opening * r * payEveryNMonths : 0;
+      const scheduledPrM = isPayMonth ? Math.min(opening, emi * payEveryNMonths - interestM) : 0;
+      principalM = scheduledPrM;
     } else {
       // Equal principal + interest
-      principalM = loanAmountM / tenorMonths;
-      interestM = opening * loanMonthlyRate;
+      principalM = isPayMonth ? loanAmountM / tenorMonths * payEveryNMonths : 0;
+      interestM = isPayMonth ? opening * loanMonthlyRate * payEveryNMonths : 0;
     }
-    const closing = Math.max(0, opening - principalM);
+
     // Pool evolves under losses
     let timingF = 1.0;
-    if (timing === 'Front') timingF = m <= 12 ? 1.6 : 0.4;
-    else if (timing === 'Back') timingF = m <= 12 ? 0.4 : 1.6;
-    let poolLossesM = poolBalanceM * monthlyECL * timingF;
+    if (timing === 'Front') timingF = m <= timingPivotMonth ? 1.6 : 0.4;
+    else if (timing === 'Back') timingF = m <= timingPivotMonth ? 0.4 : 1.6;
+    const periodEclRate = (effectiveEclRate / 100) / 12 * lossMult;
+    let poolLossesM = poolBalanceM * periodEclRate * timingF;
     if (shockMonth && m === shockMonth) poolLossesM += poolBalanceM * (shockPct / 100);
-    const poolPrepayM = poolBalanceM * monthlyCPR;
+    let poolPrepayM = poolBalanceM * monthlyCPR;
+    // Prepay penalty: lender keeps a slice of every prepayment (% of prepay).
+    if (poolPrepayM > 0 && prepaymentPenalty > 0) {
+      prepayPenaltyM = poolPrepayM * (prepaymentPenalty / 100);
+      cumPrepayPenaltyM += prepayPenaltyM;
+    }
     const monthsLeft = Math.max(1, pool.tenorMonthsAvg - m + 1);
-    const poolPrincipalM = poolBalanceM / monthsLeft;
+    let poolPrincipalM = poolBalanceM / monthsLeft;
     cumPoolLossesM += poolLossesM;
-    poolBalanceM = Math.max(0, poolBalanceM - poolPrincipalM - poolPrepayM - poolLossesM);
+
+    // ACR breach handling
+    const closingPre = Math.max(0, opening - principalM);
+    const poolAfterPre = Math.max(0, poolBalanceM - poolPrincipalM - poolPrepayM - poolLossesM);
+    const acrPre = closingPre > 0 ? poolAfterPre / closingPre : null;
+    const breachPre = acrPre != null && acrPre < acrFloor;
+
+    let sweepExtraM = 0;
+    let borrowerTopUpM = 0;
+    if (breachPre) {
+      acrBreaches++;
+      consecutiveBreaches++;
+      if (acrBreachAction === 'Cash sweep') {
+        // Divert pool collections to early loan paydown until ACR cured.
+        sweepExtraM = Math.min(poolAfterPre - acrFloor * closingPre, poolAfterPre);
+        sweepExtraM = Math.max(0, sweepExtraM);
+      } else if (acrBreachAction === 'Borrower top-up cash' || acrBreachAction === 'Borrower top-up receivables') {
+        // Borrower restores ACR — synthetic top-up to pool.
+        borrowerTopUpM = Math.max(0, acrFloor * closingPre - poolAfterPre);
+      } else if (acrBreachAction === 'Default trigger') {
+        if (consecutiveBreaches >= curePeriodMonths) {
+          // Lender takes pool collateral, recovers what's possible.
+          defaultTriggered = true;
+          defaultMonth = m;
+        }
+      }
+    } else {
+      consecutiveBreaches = 0;
+    }
+
+    // Apply breach effect to balances.
+    let principalEffective = principalM + sweepExtraM;
+    principalEffective = Math.min(opening, principalEffective);
+    const closing = Math.max(0, opening - principalEffective);
+    poolBalanceM = Math.max(0, poolAfterPre - sweepExtraM + borrowerTopUpM);
+    // Floating charge replenishment: tighter eligibility blends in lower ECL.
+    if (chargeType === 'floating' && poolPrincipalM > 0 && poolBalanceM > 0) {
+      const replenishedNow = poolPrincipalM * 0.5; // mock — 50% of run-off replenished
+      const remainingAfter = poolBalanceM - replenishedNow;
+      const newReplEcl = pool.eclRate * eligibilityFactor;
+      effectiveEclRate = (remainingAfter * effectiveEclRate + replenishedNow * newReplEcl) / Math.max(1, poolBalanceM);
+    }
+
     const acr = closing > 0 ? poolBalanceM / closing : null;
     const acrBreach = acr != null && acr < acrFloor;
-    if (acrBreach) acrBreaches++;
-    lenderCashflows.push({ month: m, amount: interestM + principalM });
-    periods.push({ month: m, opening, interestM, principalM, closing, poolBalanceM, acr, acrBreach });
+    // Lender receives interest + principal + prepay penalty.
+    let lenderCashM = interestM + principalEffective + prepayPenaltyM;
+    if (defaultTriggered) {
+      // On default: lender takes pool collateral up to outstanding loan.
+      const recovery = Math.min(closing, poolBalanceM);
+      lenderCashM += recovery;
+    }
+    lenderCashflows.push({ month: m, amount: lenderCashM });
+    periods.push({
+      month: m, opening, interestM, principalM: principalEffective,
+      closing, poolBalanceM, acr, acrBreach, sweepExtraM, borrowerTopUpM, prepayPenaltyM,
+      defaultTriggered, effectiveEclRate,
+    });
     if (closing < 0.01) break;
   }
   return {
     periods,
     lenderIRR: computeIRR(lenderCashflows),
+    lenderNPV: computeNPV(lenderCashflows, costOfFundsPa),
     cumPoolLossesM,
+    cumPrepayPenaltyM,
     acrBreaches,
+    consecutiveBreaches,
+    defaultTriggered,
+    defaultMonth,
+    eligibilityFactor,
+    finalPoolEclRate: effectiveEclRate,
     worstACR: periods.reduce((min, p) => p.acr != null ? Math.min(min, p.acr) : min, 999),
     cashflows: lenderCashflows,
   };
@@ -819,7 +910,8 @@ const Structuring = ({ currency = 'KES' }) => {
     for (const s of scenarios) {
       out[s.id] = runWaterfallEngine(buildEngineConfig({
         lossMult: s.lossMult, cprPct: s.cprPct, haircutBps: s.haircutBps,
-        timing: s.timing, shockMonth: s.shockMonth, shockPct: s.shockPct,
+        timing: s.timing, timingPivotMonth: s.timingPivotMonth,
+        shockMonth: s.shockMonth, shockPct: s.shockPct,
       }));
     }
     return out;
@@ -1611,10 +1703,23 @@ function EconomicsScreen(props) {
     targetCoupon: tranches.find(x => x.type === t.type)?.couponPa || 0,
     irrPct: t.irr != null ? t.irr * 100 : null,
     walMonths: (() => {
-      const cfs = t.cashflowsM.filter(c => c.amount > 0);
-      const sum = cfs.reduce((s, c) => s + c.amount, 0);
+      // Weighted average life — months weighted by principal-only cashflow.
+      const principalCfs = t.cashflowsM.filter(c => c.amount > 0).slice(1); // exclude month-0 outflow
+      const sum = principalCfs.reduce((s, c) => s + c.amount, 0);
       if (sum < 0.001) return null;
-      return cfs.reduce((s, c) => s + (c.month * c.amount), 0) / sum;
+      return principalCfs.reduce((s, c) => s + (c.month * c.amount), 0) / sum;
+    })(),
+    modDurationYrs: (() => {
+      // Modified duration: standard fixed-income formula at the realised yield.
+      // ModDur = Σ (t × cf / (1+y)^t) / price / (1+y), with t in years.
+      if (t.irr == null || t.irr <= -0.99) return null;
+      const yMonthly = t.irr / 12;
+      const flows = t.cashflowsM.slice(1); // exclude initial outflow at t=0
+      const tYears = flows.map(c => c.month / 12);
+      const pvs = flows.map((c, i) => c.amount / Math.pow(1 + yMonthly, c.month));
+      const macauley = tYears.reduce((s, ty, i) => s + ty * pvs[i], 0) / Math.max(0.001, pvs.reduce((s, p) => s + p, 0));
+      const modDur = macauley / (1 + t.irr);
+      return isFinite(modDur) ? modDur : null;
     })(),
     cashOnCash: t.cumIntPaidM + t.cumPrPaidM > 0 ? (t.cumIntPaidM + t.cumPrPaidM) / t.initialM : null,
   }));
@@ -1721,7 +1826,7 @@ function EconomicsScreen(props) {
         <div className="struct-section">
           <div className="struct-section__title">Tranche-level returns <span className="muted" style={{ fontSize: 11, fontWeight: 400 }}>· {activeScenario.label}</span></div>
           <table className="returns-table">
-            <thead><tr><th>Tranche</th><th>Notional</th><th>Target</th><th>Realised XIRR</th><th>Yield gap</th><th>WAL (m)</th><th>Cash-on-cash</th><th>Worst shortfall</th></tr></thead>
+            <thead><tr><th>Tranche</th><th>Notional</th><th>Target</th><th>Realised XIRR</th><th>Yield gap</th><th>WAL (m)<InfoTip>Weighted Average Life — months weighted by principal cashflow. Shorter WAL = earlier capital return.</InfoTip></th><th>Mod. dur. (yr)<InfoTip>Modified duration — sensitivity of price to interest-rate change at realised yield. Standard fixed-income duration formula.</InfoTip></th><th>Cash-on-cash<InfoTip>Total cash received ÷ initial notional. &gt;1 means total payments exceeded what was invested.</InfoTip></th><th>Worst shortfall</th></tr></thead>
             <tbody>
               {trancheRows.map(t => {
                 const gap = t.irrPct != null ? t.irrPct - t.targetCoupon : null;
@@ -1733,6 +1838,7 @@ function EconomicsScreen(props) {
                     <td className="mono-num">{t.irrPct != null ? fmtPct(t.irrPct, 2) : '—'}</td>
                     <td className="mono-num" style={{ color: gap == null ? '' : gap >= 0 ? 'var(--emerald-700)' : 'var(--rose-700)' }}>{gap != null ? fmtPct(gap, 2) : '—'}</td>
                     <td className="mono-num">{t.walMonths != null ? t.walMonths.toFixed(1) : '—'}</td>
+                    <td className="mono-num">{t.modDurationYrs != null ? t.modDurationYrs.toFixed(2) : '—'}</td>
                     <td className="mono-num">{t.cashOnCash != null ? fmtMult(t.cashOnCash) : '—'}</td>
                     <td className="mono-num">{t.worstShortMonth != null ? `M${t.worstShortMonth}` : '—'}</td>
                   </tr>
@@ -1843,23 +1949,27 @@ const CustomScenarioForm = ({ onSave, onCancel }) => {
   const [name, setName] = React.useState('Custom 1');
   const [lossMult, setLossMult] = React.useState(1.5);
   const [cprPct, setCprPct] = React.useState(5);
-  const [haircutBps, setHaircutBps] = React.useState(-50);
+  const [haircutBps, setHaircutBps] = React.useState(50);
   const [timing, setTiming] = React.useState('Front');
+  const [timingPivotMonth, setTimingPivotMonth] = React.useState(12);
   const [shockMonth, setShockMonth] = React.useState('');
   const [shockPct, setShockPct] = React.useState(0);
   return (
     <div>
       <div className="form-grid form-grid--3">
         <div className="field"><label>Name</label><input className="tt-input" type="text" value={name} onChange={e => setName(e.target.value)} /></div>
-        <div className="field"><label>Loss multiplier</label><input className="tt-input tt-input--num" type="number" step="0.1" value={lossMult} onChange={e => setLossMult(parseFloat(e.target.value) || 1)} /></div>
-        <div className="field"><label>CPR (%/yr)</label><input className="tt-input tt-input--num" type="number" value={cprPct} onChange={e => setCprPct(parseFloat(e.target.value) || 0)} /></div>
-        <div className="field"><label>Yield haircut (bps)</label><input className="tt-input tt-input--num" type="number" value={haircutBps} onChange={e => setHaircutBps(parseInt(e.target.value) || 0)} /></div>
-        <div className="field"><label>Loss timing</label><select className="tt-select" value={timing} onChange={e => setTiming(e.target.value)}><option>Uniform</option><option>Front</option><option>Back</option></select></div>
-        <div className="field"><label>Shock month (optional)</label><input className="tt-input tt-input--num" type="number" value={shockMonth} placeholder="e.g. 6" onChange={e => setShockMonth(e.target.value)} /></div>
+        <div className="field"><label>Loss multiplier<InfoTip>Multiplier on base ECL. 1.5× means losses run 50% higher than base; 2.0× double.</InfoTip></label><input className="tt-input tt-input--num" type="number" step="0.1" value={lossMult} onChange={e => setLossMult(parseFloat(e.target.value) || 1)} /></div>
+        <div className="field"><label>CPR (%/yr)<InfoTip>Constant Prepayment Rate — annualised. 5% CPR means ~0.43%/month of pool prepays. Prepayments shorten WAL and reduce interest income.</InfoTip></label><input className="tt-input tt-input--num" type="number" value={cprPct} onChange={e => setCprPct(parseFloat(e.target.value) || 0)} /></div>
+        <div className="field"><label>Yield haircut (bps)<InfoTip>Reduces pool WAC by this many bps. Positive = stress (yield cut). Models compression in lending margins.</InfoTip></label><input className="tt-input tt-input--num" type="number" value={haircutBps} onChange={e => setHaircutBps(parseInt(e.target.value) || 0)} /></div>
+        <div className="field"><label>Loss timing<InfoTip><strong>Uniform:</strong> losses spread evenly across deal life.<br/><strong>Front:</strong> 1.6× losses before pivot month, 0.4× after — captures early failures.<br/><strong>Back:</strong> 0.4× before, 1.6× after — captures late seasoning defaults.</InfoTip></label><select className="tt-select" value={timing} onChange={e => setTiming(e.target.value)}><option>Uniform</option><option>Front</option><option>Back</option></select></div>
+        {timing !== 'Uniform' && (
+          <div className="field"><label>Timing pivot month<InfoTip>The month where the Front/Back loss profile flips. Default 12 means stress concentration changes at the 1-year mark.</InfoTip></label><input className="tt-input tt-input--num" type="number" value={timingPivotMonth} onChange={e => setTimingPivotMonth(parseInt(e.target.value) || 12)} /></div>
+        )}
+        <div className="field"><label>Shock month (optional)<InfoTip>Inject a one-off loss spike at this month. Use for modelling specific shock events.</InfoTip></label><input className="tt-input tt-input--num" type="number" value={shockMonth} placeholder="e.g. 6" onChange={e => setShockMonth(e.target.value)} /></div>
         {shockMonth && <div className="field"><label>Shock loss %</label><input className="tt-input tt-input--num" type="number" value={shockPct} onChange={e => setShockPct(parseFloat(e.target.value) || 0)} /></div>}
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-        <button className="primary-btn" onClick={() => onSave({ label: name, lossMult, cprPct, haircutBps, timing, shockMonth: shockMonth ? parseInt(shockMonth) : null, shockPct })}>Save scenario</button>
+        <button className="primary-btn" onClick={() => onSave({ label: name, lossMult, cprPct, haircutBps, timing, timingPivotMonth, shockMonth: shockMonth ? parseInt(shockMonth) : null, shockPct })}>Save scenario</button>
         <button className="ghost-btn" onClick={onCancel}>Cancel</button>
       </div>
     </div>
@@ -1895,7 +2005,16 @@ function TermLoanScreen(props) {
     couponPa: termLoan.couponPa, tenorMonths: termLoan.tenorMonths,
     repaymentType: termLoan.repaymentType, acrFloor: termLoan.acrFloor,
     costOfFundsPa: termLoan.costOfFundsPa,
+    chargeType,
+    acrBreachAction: termLoan.acrBreachAction,
+    curePeriodDays: termLoan.curePeriodDays,
+    originationFee: termLoan.originationFee,
+    prepaymentPenalty: typeof termLoan.prepaymentPenalty === 'string'
+      ? (parseFloat(termLoan.prepaymentPenalty) || 0)
+      : (termLoan.prepaymentPenalty || 0),
     dayCount: termLoan.dayCount,
+    repaymentFrequency: termLoan.repaymentFrequency,
+    eligibilityRules: floatingRules,
     ...overlay,
   });
   const engineByScenario = React.useMemo(() => {
@@ -1903,7 +2022,8 @@ function TermLoanScreen(props) {
     for (const s of scenarios) {
       out[s.id] = runTermLoanEngine(buildTLConfig({
         lossMult: s.lossMult, cprPct: s.cprPct, haircutBps: s.haircutBps,
-        timing: s.timing, shockMonth: s.shockMonth, shockPct: s.shockPct,
+        timing: s.timing, timingPivotMonth: s.timingPivotMonth,
+        shockMonth: s.shockMonth, shockPct: s.shockPct,
       }));
     }
     return out;
