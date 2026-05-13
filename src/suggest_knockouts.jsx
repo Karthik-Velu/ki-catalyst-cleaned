@@ -38,35 +38,75 @@ function rankDimsByEclSpread(dims, baselineEcl, seedStr) {
   }).sort((a, b) => b.spread - a.spread);
 }
 
-// ─── Build cohorts: top-3 cross-product, filtered by min/max % ───────────────
-// (loans partition naturally — every loan lands in exactly one cell)
+// ─── Generate deterministic loan ID set for a cohort ─────────────────────────
+// Each loan id is in [0, baselineLoans). Two cohorts may share loan ids
+// (intentional — overlap-aware math handles double-counting).
+function generateLoanIds(cohortSeed, loanCount, baselineLoans) {
+  const ids = new Set();
+  let h = koHash(cohortSeed);
+  let guard = 0;
+  while (ids.size < loanCount && guard < loanCount * 4) {
+    h = koHash(String(h) + ':' + guard);
+    ids.add(h % baselineLoans);
+    guard++;
+  }
+  return ids;
+}
+
+// ─── Build cohorts: each cohort uses a different subset of 2-4 dimensions ────
+// (random-forest style — leaves have heterogeneous split paths; loans may
+// overlap across cohorts, handled in the running totals via set-union)
 function buildKnockoutCohorts(dims, baselineEcl, baselineLoans, seedStr, minPct, maxPct, generation) {
-  const ranked = rankDimsByEclSpread(dims, baselineEcl, seedStr + ':' + generation);
-  if (ranked.length < 3) return [];
+  const dimKeys = Object.keys(dims);
+  if (dimKeys.length < 2) return [];
 
-  const [d1, d2, d3] = [ranked[0].dim, ranked[1].dim, ranked[2].dim];
-  const valsA = dims[d1] || [], valsB = dims[d2] || [], valsC = dims[d3] || [];
-
+  const N_CANDIDATES = 220;
   const cohorts = [];
-  let idx = 0;
-  valsA.forEach(a => valsB.forEach(b => valsC.forEach(c => {
-    const key = a + '|' + b + '|' + c;
-    const h = koHash(key + ':' + seedStr + ':gen' + generation);
-    const pctOfPop = parseFloat((0.3 + ((h % 10000) / 10000) * 5.5).toFixed(2));
-    if (pctOfPop < minPct || pctOfPop > maxPct) return;
+  const seenKeys = new Set();
+
+  for (let i = 0; i < N_CANDIDATES; i++) {
+    const h = koHash(`${seedStr}|gen${generation}|${i}`);
+    // 2, 3, or 4 dimensions in this cohort's path
+    const dimCount = 2 + (h % 3);
+    const order = [...dimKeys].sort((a, b) => {
+      const ha = koHash(a + ':rand' + i + ':' + generation);
+      const hb = koHash(b + ':rand' + i + ':' + generation);
+      return ha - hb;
+    });
+    const pickedDims = order.slice(0, Math.min(dimCount, dimKeys.length));
+
+    const values = {};
+    pickedDims.forEach(d => {
+      const valsList = dims[d] || [];
+      if (valsList.length === 0) return;
+      const vh = koHash(d + '|' + i + '|gen' + generation);
+      values[d] = valsList[vh % valsList.length];
+    });
+
+    const key = Object.entries(values).sort().map(([k, v]) => `${k}=${v}`).join('|');
+    if (!key || seenKeys.has(key)) continue;
+    seenKeys.add(key);
+
+    const pctOfPop = parseFloat((0.3 + ((h % 10000) / 10000) * 5.8).toFixed(2));
+    if (pctOfPop < minPct || pctOfPop > maxPct) continue;
+
     const eclDelta = (((h >> 4) % 100) - 35) * baselineEcl * 0.025;
     const eclRate = parseFloat(Math.max(0.5, baselineEcl + eclDelta).toFixed(2));
     const loans = Math.max(5, Math.round(baselineLoans * pctOfPop / 100));
+    const label = Object.values(values).join(' · ');
+    const loanIds = generateLoanIds(key + ':' + seedStr + ':' + generation, loans, baselineLoans);
+
     cohorts.push({
-      id: 'coh-' + (idx++),
-      values: { [d1]: a, [d2]: b, [d3]: c },
-      label: `${a} · ${b} · ${c}`,
-      splitDims: [d1, d2, d3],
+      id: 'coh-' + i,
+      values,
+      label,
+      splitDims: Object.keys(values),
       loans,
       pctOfPop,
       eclRate,
+      loanIds,
     });
-  })));
+  }
   return cohorts;
 }
 
@@ -87,14 +127,17 @@ function buildKnockoutPairs(dims, baselineEcl, baselineLoans, seedStr) {
         const eclDelta = (((h >> 4) % 100) - 35) * baselineEcl * 0.022;
         const eclRate = parseFloat(Math.max(0.5, baselineEcl + eclDelta).toFixed(2));
         const loans = Math.max(10, Math.round(baselineLoans * pctOfPop / 100));
+        const id = 'pair-' + (idx++);
+        const loanIds = generateLoanIds(key + ':pair:' + seedStr, loans, baselineLoans);
         cells.push({
-          id: 'pair-' + (idx++),
+          id,
           values: { [dA]: a, [dB]: b },
           label: `${dA} = ${a}  ×  ${dB} = ${b}`,
           splitDims: [dA, dB],
           loans,
           pctOfPop,
           eclRate,
+          loanIds,
         });
       }));
     }
@@ -102,63 +145,97 @@ function buildKnockoutPairs(dims, baselineEcl, baselineLoans, seedStr) {
   return cells;
 }
 
-// ─── Greedy auto-selector ────────────────────────────────────────────────────
-// Sort by ECL rate desc; tick worst-first until objective+constraint satisfied.
-function greedyAutoSelect(items, baselineEcl, baselineLoans, objective, constraint) {
-  const sorted = [...items].sort((a, b) => b.eclRate - a.eclRate);
-  const selectedIds = new Set();
-  let cumLoansRemoved = 0;
-  let cumEclWeightRemoved = 0; // sum of loans_i * ecl_i for removed cohorts
-
-  const currentPoolMetrics = () => {
-    const remainingLoans = Math.max(1, baselineLoans - cumLoansRemoved);
-    const totalEclWeight = baselineEcl * baselineLoans - cumEclWeightRemoved;
-    const blendedEcl = totalEclWeight / remainingLoans;
-    return { remainingLoans, blendedEcl };
-  };
-
-  for (const item of sorted) {
-    const before = currentPoolMetrics();
-    // Decide whether removing this item satisfies / progresses the objective
-    if (objective === 'max_size') {
-      // Constraint: ECL ≤ target. Only remove items if current ECL > target.
-      if (before.blendedEcl <= constraint) break; // done
-      // Tentatively remove
-      selectedIds.add(item.id);
-      cumLoansRemoved += item.loans;
-      cumEclWeightRemoved += item.loans * item.eclRate;
-    } else {
-      // min_ecl: keep removing worst-ECL cohorts while pool size ≥ constraint
-      const after = before.remainingLoans - item.loans;
-      if (after < constraint) break; // can't remove without violating pool size
-      selectedIds.add(item.id);
-      cumLoansRemoved += item.loans;
-      cumEclWeightRemoved += item.loans * item.eclRate;
-    }
-  }
-  return selectedIds;
-}
-
-// ─── Running totals ──────────────────────────────────────────────────────────
+// ─── Running totals — set-union over loan IDs (overlap-aware) ────────────────
+// Each loan in a selected cohort is counted ONCE no matter how many cohorts
+// it appears in. Each loan inherits the ECL rate of the first cohort that
+// claimed it (deterministic by iteration order over `items`).
 function computeTotals(items, selectedIds, baselineEcl, baselineLoans) {
-  let removedLoans = 0;
+  const unionLoans = new Map(); // loanId -> ecl rate
+  for (const it of items) {
+    if (!selectedIds.has(it.id) || !it.loanIds) continue;
+    it.loanIds.forEach(lid => {
+      if (!unionLoans.has(lid)) unionLoans.set(lid, it.eclRate);
+    });
+  }
   let removedEclWeight = 0;
-  items.forEach(it => {
-    if (selectedIds.has(it.id)) {
-      removedLoans += it.loans;
-      removedEclWeight += it.loans * it.eclRate;
-    }
-  });
+  unionLoans.forEach(rate => { removedEclWeight += rate; });
+  const removedLoans = unionLoans.size;
   const remainingLoans = Math.max(0, baselineLoans - removedLoans);
   const totalEclWeight = baselineEcl * baselineLoans - removedEclWeight;
   const blendedEcl = remainingLoans > 0 ? totalEclWeight / remainingLoans : 0;
+  // Aggregate overlap stat — how much "raw" loan-count would have been if we
+  // double-counted, vs the unique total.
+  let rawCount = 0;
+  items.forEach(it => { if (selectedIds.has(it.id)) rawCount += it.loans; });
+  const overlapLoans = Math.max(0, rawCount - removedLoans);
   return {
     removedLoans,
     remainingLoans,
     pctRemoved: (removedLoans / baselineLoans) * 100,
     blendedEcl,
     selectedCount: selectedIds.size,
+    overlapLoans,
+    rawCount,
   };
+}
+
+// ─── Greedy auto-selector (overlap-aware marginal selection) ─────────────────
+// max_size objective (ECL ≤ X): at each step pick the cohort with the highest
+//   marginal ECL-removed per marginal new-loan-removed (i.e. tightest fix to
+//   the blended ECL ratio).
+// min_ecl objective (pool ≥ N): pick worst-ECL cohort while pool size ≥ N.
+function greedyAutoSelect(items, baselineEcl, baselineLoans, objective, constraint) {
+  const selectedIds = new Set();
+  const unionLoans = new Map();
+
+  const currentMetrics = () => {
+    const removedLoans = unionLoans.size;
+    const remainingLoans = Math.max(1, baselineLoans - removedLoans);
+    let removedEclWeight = 0;
+    unionLoans.forEach(r => { removedEclWeight += r; });
+    const blendedEcl = (baselineEcl * baselineLoans - removedEclWeight) / remainingLoans;
+    return { removedLoans, remainingLoans, blendedEcl };
+  };
+
+  for (let step = 0; step < items.length; step++) {
+    const before = currentMetrics();
+    if (objective === 'max_size' && before.blendedEcl <= constraint) break;
+
+    let best = null;
+    let bestScore = -Infinity;
+    for (const it of items) {
+      if (selectedIds.has(it.id)) continue;
+      if (!it.loanIds) continue;
+      // Marginal: count loans not already in union
+      let newLoans = 0;
+      let newEclWeight = 0;
+      it.loanIds.forEach(lid => {
+        if (!unionLoans.has(lid)) { newLoans++; newEclWeight += it.eclRate; }
+      });
+      if (newLoans === 0) continue;
+
+      let score;
+      if (objective === 'max_size') {
+        // Prefer high marginal ECL contribution per loan we're forced to drop
+        score = newEclWeight / newLoans;
+      } else {
+        // min_ecl: skip if removing this would push pool below floor
+        if (before.removedLoans + newLoans > baselineLoans - constraint) continue;
+        score = it.eclRate;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = { it, newLoans };
+      }
+    }
+    if (!best) break;
+    selectedIds.add(best.it.id);
+    best.it.loanIds.forEach(lid => {
+      if (!unionLoans.has(lid)) unionLoans.set(lid, best.it.eclRate);
+    });
+    if (objective === 'min_ecl' && currentMetrics().remainingLoans < constraint) break;
+  }
+  return selectedIds;
 }
 
 // ─── Sortable header cell ─────────────────────────────────────────────────────
@@ -387,7 +464,7 @@ const SuggestKnockoutsPanel = ({
               </span>
             )}
             <span className="tm-muted" style={{ marginLeft: 'auto' }}>
-              {items.length} cohorts · varied dim subsets (2–4 dims per cohort)
+              {items.length} cohorts · each uses a different 2–4 dim subset · loans may overlap (counted once)
             </span>
           </div>
         );
@@ -439,9 +516,14 @@ const SuggestKnockoutsPanel = ({
       <div style={{ padding: '10px 14px', borderTop: '1px solid var(--ink-100)', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 320 }}>
           <div style={{ fontSize: 12 }}>
-            <strong>{totals.selectedCount}</strong> selected · removes <strong>{totals.removedLoans.toLocaleString()}</strong> loans ({totals.pctRemoved.toFixed(1)}%) ·
+            <strong>{totals.selectedCount}</strong> selected · removes <strong>{totals.removedLoans.toLocaleString()}</strong> unique loans ({totals.pctRemoved.toFixed(1)}%) ·
             pool now <strong>{totals.remainingLoans.toLocaleString()}</strong> · blended ECL <strong>{totals.blendedEcl.toFixed(2)}%</strong> (was {baselineEcl.toFixed(2)}%)
           </div>
+          {totals.overlapLoans > 0 && (
+            <div style={{ fontSize: 10, color: 'var(--ink-500)' }}>
+              Overlap: {totals.overlapLoans.toLocaleString()} loan{totals.overlapLoans === 1 ? '' : 's'} appear in multiple selected cohorts ({totals.rawCount.toLocaleString()} raw vs {totals.removedLoans.toLocaleString()} unique — counted once)
+            </div>
+          )}
           <div>
             <Tag tone={constraintTone}>{constraintMet ? '✓ ' : '⚠ '}{constraintMsg}</Tag>
             {totals.pctRemoved > 30 && (
