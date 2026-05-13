@@ -275,9 +275,14 @@ const SuggestKnockoutsPanel = ({
 
   // Defaults for constraint when objective changes
   useEffect(() => {
-    if (objective === 'max_size') setConstraint(15);     // ECL ≤ 15%
-    else                          setConstraint(Math.round(baselineLoans * 0.7)); // pool ≥ 70%
-  }, [objective, baselineLoans]);
+    if (objective === 'max_size') {
+      // Tighter than baseline so the optimizer actually has work to do
+      const target = Math.max(0.5, parseFloat((baselineEcl * 0.75).toFixed(2)));
+      setConstraint(target);
+    } else {
+      setConstraint(Math.round(baselineLoans * 0.7)); // pool ≥ 70%
+    }
+  }, [objective, baselineLoans, baselineEcl]);
 
   // Build items per active tab
   const cohorts = useMemo(() =>

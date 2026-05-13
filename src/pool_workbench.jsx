@@ -1037,11 +1037,44 @@ const SEED_DRAFTS = [
 ];
 
 // ─── Workbench ───────────────────────────────────────────────────
+const WB_STORAGE_KEY = 'kc_pool_workbench_drafts';
+
 const PoolWorkbench = () => {
-  const [drafts, setDrafts]       = useState(SEED_DRAFTS);
-  const [activeId, setActiveId]   = useState(SEED_DRAFTS[0].id);
-  const [nextId, setNextId]       = useState(3);
+  // Load persisted drafts on first render; fall back to seeds.
+  const initialState = (() => {
+    try {
+      const raw = localStorage.getItem(WB_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.drafts?.length) return parsed;
+      }
+    } catch {}
+    return { drafts: SEED_DRAFTS, activeId: SEED_DRAFTS[0].id, nextId: 3 };
+  })();
+
+  const [drafts, setDrafts]       = useState(initialState.drafts);
+  const [activeId, setActiveId]   = useState(initialState.activeId);
+  const [nextId, setNextId]       = useState(initialState.nextId);
   const [renamingId, setRenamingId] = useState(null);
+  const [saveToast, setSaveToast] = useState(null);
+
+  const saveDraftsToStorage = (showToast = false) => {
+    try {
+      localStorage.setItem(WB_STORAGE_KEY, JSON.stringify({ drafts, activeId, nextId }));
+      if (showToast) {
+        setSaveToast(`Draft saved · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+        setTimeout(() => setSaveToast(null), 2200);
+      }
+    } catch {}
+  };
+
+  // Auto-persist on any change (debounced)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try { localStorage.setItem(WB_STORAGE_KEY, JSON.stringify({ drafts, activeId, nextId })); } catch {}
+    }, 400);
+    return () => clearTimeout(t);
+  }, [drafts, activeId, nextId]);
   const [optOpen, setOptOpen]     = useState(false);
   const [knockoutsOpen, setKnockoutsOpen] = useState(false);
   const [objective, setObjective] = useState('min_ecl');
@@ -1202,6 +1235,21 @@ const PoolWorkbench = () => {
               <Button variant={knockoutsOpen ? 'primary' : 'outline'} size="sm" icon="sparkles" onClick={() => setKnockoutsOpen(v => !v)}>
                 {knockoutsOpen ? '✕ Hide knockouts' : 'Suggest Knockouts'}
               </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                icon="check"
+                disabled={active.groups.length === 0}
+                onClick={() => saveDraftsToStorage(true)}
+                title={active.groups.length === 0 ? 'Add filter groups first' : 'Persist draft to local storage'}
+              >
+                Save draft
+              </Button>
+              {saveToast && (
+                <span style={{ fontSize: 11, color: 'var(--good-700)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Icon name="check-circle" size={12} /> {saveToast}
+                </span>
+              )}
               <Button variant="ghost" size="sm" icon="trash" onClick={() => updateActive(() => ({ groups: [] }))}>
                 Clear
               </Button>
