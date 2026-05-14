@@ -1216,8 +1216,53 @@ function StructureScreen(props) {
     }
   }, 0);
 
-  // Waterfall drag-drop
+  // Waterfall drag-drop with structural constraints. Real-world deals have
+  // a fixed seniority order between certain steps — junior can never sit
+  // above senior, expenses must be first, residual must be last. We block
+  // illegal moves and surface a toast explaining why.
+  // Pairs are "A must come before B" — order matters in the WATERFALL.
+  const ORDER_CONSTRAINTS = [
+    ['expenses',      'sr_interest'],   // expenses first
+    ['expenses',      'mz_interest'],
+    ['expenses',      'sr_principal'],
+    ['expenses',      'mz_principal'],
+    ['expenses',      'jr_principal'],
+    ['sr_interest',   'mz_interest'],   // senior interest before mezz interest
+    ['sr_interest',   'sr_principal'],  // interest before principal within tranche
+    ['mz_interest',   'mz_principal'],
+    ['sr_principal',  'mz_principal'],  // senior principal before mezz principal
+    ['mz_principal',  'jr_principal'],  // mezz principal before junior principal
+    ['sr_principal',  'jr_principal'],
+    ['sr_interest',   'jr_principal'],
+    ['mz_interest',   'jr_principal'],
+    ['cash_trap',     'residual'],      // cash trap before residual
+    ['cash_trap',     'eis_strip'],     // trap before EIS (trap is a defensive line)
+    ['eis_strip',     'residual'],      // EIS strip before residual (strip is pre-residual)
+    ['reserve_topup', 'residual'],      // reserve before residual
+    ['replenishment', 'residual'],
+    // Residual must be the very last line
+    ['expenses',      'residual'],
+    ['sr_interest',   'residual'],
+    ['mz_interest',   'residual'],
+    ['sr_principal',  'residual'],
+    ['mz_principal',  'residual'],
+    ['jr_principal',  'residual'],
+  ];
+  const validateOrder = (list) => {
+    const idx = Object.fromEntries(list.map((s, i) => [s.id, i]));
+    for (const [a, b] of ORDER_CONSTRAINTS) {
+      if (idx[a] != null && idx[b] != null && idx[a] >= idx[b]) {
+        const labels = { expenses: 'Expenses', sr_interest: 'Senior interest', mz_interest: 'Mezzanine interest',
+          sr_principal: 'Senior principal', mz_principal: 'Mezzanine principal', jr_principal: 'Junior principal',
+          reserve_topup: 'Reserve top-up', replenishment: 'Replenishment', cash_trap: 'Cash trap',
+          eis_strip: 'EIS strip', residual: 'Residual' };
+        return `${labels[a] || a} must come before ${labels[b] || b}`;
+      }
+    }
+    return null;
+  };
   const [dragIdx, setDragIdx] = React.useState(null);
+  const [orderError, setOrderError] = React.useState(null);
   const currentList = activePrioTab === 'revolving' ? priorityRev : priorityAmort;
   const setCurrentList = activePrioTab === 'revolving' ? setPriorityRev : setPriorityAmort;
   const onDragStart = (i) => (e) => { setDragIdx(i); e.dataTransfer.effectAllowed = 'move'; };
@@ -1228,6 +1273,13 @@ function StructureScreen(props) {
     const next = [...currentList];
     const [moved] = next.splice(dragIdx, 1);
     next.splice(i, 0, moved);
+    const err = validateOrder(next);
+    if (err) {
+      setOrderError(err);
+      setTimeout(() => setOrderError(null), 3200);
+      setDragIdx(null);
+      return; // block the move
+    }
     setCurrentList(next);
     setDragIdx(null);
   };
@@ -1528,6 +1580,15 @@ function StructureScreen(props) {
           <div className="waterfall-tabs">
             <button className={`waterfall-tab ${activePrioTab === 'revolving' ? 'is-active' : ''}`} onClick={() => setActivePrioTab('revolving')}>During revolving period</button>
             <button className={`waterfall-tab ${activePrioTab === 'amortising' ? 'is-active' : ''}`} onClick={() => setActivePrioTab('amortising')}>After revolving period</button>
+          </div>
+        )}
+        <div className="muted" style={{ fontSize: 11, marginBottom: 8, padding: '6px 10px', background: 'var(--ink-50)', borderRadius: 4 }}>
+          <Icon name="info" size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+          Seniority order is enforced: expenses must lead, residual must be last, senior must precede mezz before junior, and interest must come before its principal within a tranche. Drags that violate these will be blocked.
+        </div>
+        {orderError && (
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--bad-700, #b91c1c)', background: 'oklch(0.97 0.04 25)', border: '1px solid oklch(0.85 0.08 25)', padding: '8px 12px', borderRadius: 6, marginBottom: 8 }}>
+            ⚠ Move blocked: {orderError}
           </div>
         )}
         <ol className="wf-list">
