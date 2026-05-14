@@ -1857,6 +1857,7 @@ const WaterfallFlowchart = ({
   ocTrigger, cashTrap,
   tranches, expenses,
   replenishMode, replenishPct, replenishFixed,
+  pool, reserveFloor,
 }) => {
   const srTr = tranches.find(t => t.type === 'Senior');
   const mzTr = tranches.find(t => t.type === 'Mezzanine');
