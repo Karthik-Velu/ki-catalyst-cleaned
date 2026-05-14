@@ -1652,13 +1652,27 @@ function StructureScreen(props) {
         </div>
       </div>
 
-      <details className="comp-model">
-        <summary className="struct-section__title">How the cashflow is computed</summary>
-        <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6, padding: 12 }}>
-          <p><b>Engine inputs:</b> pool loan schedules, the locked ECL definition, tranche structure, configured priority order, transaction expenses, replenishment params, cash trap params.</p>
-          <p><b>Per-period algorithm:</b> (1) Aggregate scheduled P+I from underlying loans. (2) Apply ECL methodology losses + scenario overlays. (3) Walk the analyst-configured priority order top-down, paying min(amount_due, running_cash) per step and tracking shortfalls. (4) Update tranche notionals, pool balance, reserve, OC ratio. (5) Apply cash trap if OC &lt; trigger.</p>
-          <p><b>Base case only.</b> Prepayment, stress scenarios and downside loss curves are applied on the next screen via scenario overlays — not in this base-case run.</p>
-          <p><b>Open dependencies:</b> the locked ECL definition should specify a per-period loss timing curve (currently uniform fallback, with optional Front/Uniform/Back scenario overlay). Newly-purchased loan schedules in revolving periods are estimated using the approved pool's WA characteristics — confirm with credit team.</p>
+      <details className="comp-model" open>
+        <summary className="struct-section__title">Cashflow methodology — per-period flow</summary>
+        <div style={{ padding: '12px 4px' }}>
+          <WaterfallFlowchart
+            structureMode={structureMode}
+            revolvingStart={revolving.startMonth}
+            revolvingEnd={revolving.endMonth}
+            priorityRev={priorityRev}
+            priorityAmort={priorityAmort}
+            juniorForm={juniorForm}
+            eisEnabled={eisEnabled}
+            eisRate={eisRate}
+            eisTreatment={eisTreatment}
+            ocTrigger={ocTrigger}
+            cashTrap={cashTrap}
+            tranches={tranches}
+            expenses={expenses}
+            replenishMode={revolving.replenishmentMode}
+            replenishPct={revolving.replenishmentPct}
+            replenishFixed={revolving.replenishmentFixed}
+          />
         </div>
       </details>
 
@@ -1669,6 +1683,228 @@ function StructureScreen(props) {
     </div>
   );
 }
+
+// ─────────────────────────────────────────────────────────────────────
+// WaterfallFlowchart — dynamic per-period flow diagram driven by config.
+// Renders the actual priority order, conditional branches (revolving vs
+// amortising, junior form, cash-trap behaviour, EIS routing), and shows
+// the formula each step computes against the live state.
+// ─────────────────────────────────────────────────────────────────────
+const STEP_FORMULAS = (ctx) => ({
+  expenses:       `Σ expense lines (${ctx.expenseCount} configured)`,
+  sr_interest:    `senior_notional × ${ctx.srCoupon}% / 12`,
+  mz_interest:    `mezz_notional × ${ctx.mzCoupon}% / 12`,
+  sr_principal:   `senior_notional / months_remaining (or full at tenor for bullet)`,
+  mz_principal:   `mezz_notional / months_remaining`,
+  jr_principal:   ctx.juniorForm === 'Subordinated Note'
+                    ? `junior_notional / months_remaining`
+                    : `0 — junior is ${ctx.juniorForm}, not a note`,
+  reserve_topup:  `max(0, reserveFloor × pool − reserve)`,
+  replenishment:  ctx.replenishMode === 'fixed'
+                    ? `${ctx.replenishFixed} M / period (fixed)`
+                    : `schedPr × ${ctx.replenishPct}%`,
+  cash_trap:      `IF OC < ${ctx.ocTrigger}× → ${ctx.trapBehaviour}`,
+  eis_strip:      ctx.eisEnabled
+                    ? `pool × ${ctx.eisRate}% / 12 − period losses → ${ctx.eisTreatment.toLowerCase()}`
+                    : `disabled`,
+  residual:       `whatever cash remains → originator`,
+});
+
+const STEP_LABELS = {
+  expenses: 'Transaction expenses',
+  sr_interest: 'Senior interest',
+  mz_interest: 'Mezzanine interest',
+  sr_principal: 'Senior principal',
+  mz_principal: 'Mezzanine principal',
+  jr_principal: 'Junior principal',
+  reserve_topup: 'Reserve top-up',
+  replenishment: 'Revolving replenishment',
+  cash_trap: 'Cash trap test',
+  eis_strip: 'EIS strip',
+  residual: 'Originator residual',
+};
+
+const FlowBox = ({ tone = 'neutral', children, num, label, formula, badges = [] }) => (
+  <div className={`flow-box flow-box--${tone}`}>
+    {num != null && <div className="flow-box__num">{num}</div>}
+    <div className="flow-box__body">
+      <div className="flow-box__label">{label}</div>
+      {formula && <div className="flow-box__formula">{formula}</div>}
+      {badges.length > 0 && (
+        <div className="flow-box__badges">
+          {badges.map((b, i) => <span key={i} className={`flow-badge flow-badge--${b.tone || 'info'}`}>{b.text}</span>)}
+        </div>
+      )}
+      {children}
+    </div>
+  </div>
+);
+
+const FlowArrow = ({ label }) => (
+  <div className="flow-arrow">
+    <div className="flow-arrow__line" />
+    {label && <div className="flow-arrow__label">{label}</div>}
+  </div>
+);
+
+const FlowDiamond = ({ question, children }) => (
+  <div className="flow-diamond">
+    <div className="flow-diamond__icon">?</div>
+    <div className="flow-diamond__body">
+      <div className="flow-diamond__question">{question}</div>
+      {children}
+    </div>
+  </div>
+);
+
+const WaterfallFlowchart = ({
+  structureMode, revolvingStart, revolvingEnd,
+  priorityRev, priorityAmort,
+  juniorForm, eisEnabled, eisRate, eisTreatment,
+  ocTrigger, cashTrap,
+  tranches, expenses,
+  replenishMode, replenishPct, replenishFixed,
+}) => {
+  const srTr = tranches.find(t => t.type === 'Senior');
+  const mzTr = tranches.find(t => t.type === 'Mezzanine');
+  const ctx = {
+    expenseCount: expenses?.filter(e => parseFloat(e.rate) > 0).length || 0,
+    srCoupon: srTr?.couponPa?.toFixed(1) ?? '—',
+    mzCoupon: mzTr?.couponPa?.toFixed(1) ?? '—',
+    juniorForm,
+    replenishMode, replenishPct, replenishFixed,
+    eisEnabled, eisRate, eisTreatment,
+    ocTrigger,
+    trapBehaviour: cashTrap?.behaviour || 'Trap to reserve',
+  };
+  const formulas = STEP_FORMULAS(ctx);
+
+  // Active steps from the configured priority list, in order, filtering out
+  // those that are inactive in the current configuration.
+  const isRevolving = structureMode === 'revolving';
+  const activeList = isRevolving ? priorityRev : priorityAmort;
+  const visibleSteps = activeList.filter(s => {
+    if (!s.enabled) return false;
+    if (s.id === 'jr_principal' && juniorForm !== 'Subordinated Note') return false;
+    if (s.id === 'replenishment' && !isRevolving) return false;
+    if (s.id === 'eis_strip' && !eisEnabled) return false;
+    return true;
+  });
+
+  return (
+    <div className="flow">
+      {/* Step 0: Collections */}
+      <FlowBox
+        tone="start"
+        num="1"
+        label="Pool collections this period"
+        formula="schedInt + schedPr + prepay − losses"
+        badges={[
+          { text: `Pool ECL × loss multiplier`, tone: 'info' },
+          ...(isRevolving ? [{ text: `Revolving (m ${revolvingStart}–${revolvingEnd})`, tone: 'good' }] : [{ text: 'Static / amortising', tone: 'info' }]),
+        ]}
+      />
+
+      {/* Cumulative loss kill switch (always evaluated) */}
+      <FlowArrow />
+      <FlowDiamond question={`Is cum. losses ÷ initial pool ≥ ${cashTrap?.cumLossTriggerPct ?? 8}%?`}>
+        <div className="flow-diamond__branches">
+          <div className="flow-diamond__branch">
+            <span className="flow-diamond__yn flow-diamond__yn--bad">YES</span>
+            <span>→ Force amortising mode. Stop replenishment. All cash to senior.</span>
+          </div>
+          <div className="flow-diamond__branch">
+            <span className="flow-diamond__yn flow-diamond__yn--good">NO</span>
+            <span>→ Continue with the priority list below.</span>
+          </div>
+        </div>
+      </FlowDiamond>
+
+      <FlowArrow label={isRevolving ? 'Revolving priority' : 'Amortising priority'} />
+
+      {/* Priority list — each enabled step renders as a numbered box */}
+      {visibleSteps.map((step, i) => {
+        const num = i + 2; // step 1 is collections, so priority starts at 2
+        const tone =
+          step.id === 'cash_trap' ? 'warn' :
+          step.id === 'eis_strip' ? 'accent' :
+          step.id === 'residual' ? 'end' :
+          'step';
+
+        if (step.id === 'cash_trap') {
+          return (
+            <React.Fragment key={step.id}>
+              <FlowArrow />
+              <FlowBox tone={tone} num={num} label={STEP_LABELS[step.id]} formula={formulas[step.id]}>
+                <div className="flow-sub">
+                  <div className="flow-sub__title">If trap activates ({cashTrap?.behaviour}):</div>
+                  {cashTrap?.behaviour === 'Trap to reserve until cured' && (
+                    <div className="flow-sub__row">→ Divert cash to reserve up to <b>{cashTrap?.reserveCapPct ?? 5}%</b> of pool cap</div>
+                  )}
+                  {cashTrap?.behaviour === 'Accelerate senior amortisation' && (
+                    <div className="flow-sub__row">→ Divert all available cash to senior principal pay-down</div>
+                  )}
+                  {cashTrap?.behaviour === 'Both' && (
+                    <>
+                      <div className="flow-sub__row">→ First: fill reserve to <b>{cashTrap?.reserveCapPct ?? 5}%</b> cap</div>
+                      <div className="flow-sub__row">→ Then: accelerate senior principal with remainder</div>
+                    </>
+                  )}
+                  <div className="flow-sub__row flow-sub__row--cure">
+                    Cure: trap releases when OC ≥ <b>{(cashTrap?.cureOcRatio ?? 1.20).toFixed(2)}×</b> for <b>{cashTrap?.curePeriods ?? 2}</b> consecutive periods
+                  </div>
+                </div>
+              </FlowBox>
+            </React.Fragment>
+          );
+        }
+
+        if (step.id === 'eis_strip') {
+          return (
+            <React.Fragment key={step.id}>
+              <FlowArrow />
+              <FlowBox tone={tone} num={num} label={STEP_LABELS[step.id]} formula={formulas[step.id]}
+                badges={[{ text: eisTreatment === 'Release to originator periodically' ? '→ Originator (periodic)' : '→ Reserve account', tone: 'info' }]}
+              />
+            </React.Fragment>
+          );
+        }
+
+        if (step.id === 'jr_principal') {
+          return (
+            <React.Fragment key={step.id}>
+              <FlowArrow />
+              <FlowBox tone={tone} num={num} label={STEP_LABELS[step.id]} formula={formulas[step.id]}
+                badges={[{ text: `Junior form: ${juniorForm}`, tone: 'info' }]}
+              />
+            </React.Fragment>
+          );
+        }
+
+        return (
+          <React.Fragment key={step.id}>
+            <FlowArrow />
+            <FlowBox tone={tone} num={num} label={STEP_LABELS[step.id]} formula={formulas[step.id]} />
+          </React.Fragment>
+        );
+      })}
+
+      {/* Loss absorption side-note based on junior form */}
+      <div className="flow-sidebar">
+        <div className="flow-sidebar__title">Loss absorption order (every period, applied before the waterfall)</div>
+        {juniorForm === 'Subordinated Note' && (
+          <div className="flow-sidebar__row">1. Junior note balance writes down by losses (subordinated). 2. Excess losses erode mezz/senior OC cushion.</div>
+        )}
+        {juniorForm === 'Cash FD' && (
+          <div className="flow-sidebar__row">1. Cash FD account drains by losses (originator's posted collateral). 2. Excess losses flow through to mezz/senior OC. 3. At maturity any FD balance left is released to originator.</div>
+        )}
+        {juniorForm === 'First-Loss Guarantee' && (
+          <div className="flow-sidebar__row">1. FLG buffer drains by losses; each drain triggers a contingent <em>negative</em> originator cashflow (FLG call). 2. Excess losses (above junior notional) flow through to mezz/senior OC.</div>
+        )}
+      </div>
+    </div>
+  );
+};
 
 function EconomicsScreen(props) {
   const {
