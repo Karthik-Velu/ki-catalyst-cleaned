@@ -1444,11 +1444,11 @@ function StructureScreen(props) {
         </div>
       </div>
 
-      {/* ── OC parameters + Cash trap (co-located: OC trigger defines when cash trap fires) ── */}
+      {/* ── Over-collateralisation parameters ── */}
       <div ref={sRefs.oc_eis} className="struct-section">
-        <div className="struct-section__title">Over-Collateralisation &amp; cash trap</div>
+        <div className="struct-section__title">Over-collateralisation</div>
         <div className="struct-section__sub" style={{ marginBottom: 14 }}>
-          OC sizes the pool's protection cushion. When the actual OC ratio falls below the trigger, the cash-trap mechanism kicks in to defend senior investors.
+          OC sizes the pool's protection cushion. The OC trigger is the threshold that activates the cash-trap mechanism below.
         </div>
         <div className="form-grid form-grid--3">
           <div className="field">
@@ -1460,27 +1460,57 @@ function StructureScreen(props) {
             <div className="mono-num tt-input--readonly">{advanceRate.toFixed(1)}%</div>
           </div>
           <div className="field">
-            <label>OC trigger<InfoTip>The minimum OC ratio (pool balance ÷ senior+mezz notes). If actual OC falls below this number, the cash trap mechanism activates — residual cashflows that would have gone to the originator are intercepted to protect senior investors. Typical: 1.05× to 1.20×.</InfoTip></label>
+            <label>OC trigger<InfoTip>The minimum OC ratio (pool balance ÷ senior+mezz notes). If actual OC falls below this number, the cash trap mechanism below activates — residual cashflows that would have gone to the originator are intercepted to protect senior investors. Typical: 1.05× to 1.20×.</InfoTip></label>
             <input className="tt-input tt-input--num" type="number" step="0.05" value={ocTrigger} disabled={ro} onChange={e => setOcTrigger(parseFloat(e.target.value) || 0)} />
           </div>
-          <div className="field"><label>Cash trap behaviour<InfoTip><strong>Trap to reserve until cured:</strong> divert trapped cash to reserve (builds cushion).<br/><strong>Accelerate senior amortisation:</strong> pay down senior principal early instead — senior WAL shortens.<br/><strong>Both:</strong> fill reserve to cap first, then accelerate senior with the remainder.</InfoTip></label><select className="tt-select" value={cashTrap.behaviour} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, behaviour: e.target.value })}><option>Trap to reserve until cured</option><option>Accelerate senior amortisation</option><option>Both</option></select></div>
-          <div className="field"><label>Reserve cap (% of pool)<InfoTip>Maximum reserve balance. Once reserve reaches this cap, excess trapped cash flows to originator (in Trap mode) or to senior pay-down (in Both mode).</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.reserveCapPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, reserveCapPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
-          <div className="field"><label>Cumulative loss trigger<InfoTip>Kill-switch threshold. Once cumulative pool losses ÷ initial pool ≥ this %, the deal forcibly switches to amortising mode regardless of revolving window. Stops replenishment; all collections accelerate senior. Protects investors when the pool deteriorates faster than expected.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.cumLossTriggerPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cumLossTriggerPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
+        </div>
+      </div>
+
+      {/* ── Reserve account — single physical account with floor + cap ── */}
+      <div className="struct-section">
+        <div className="struct-section__title">Reserve account</div>
+        <div className="struct-section__sub" style={{ marginBottom: 14 }}>
+          One shared reserve account. Filled by three waterfall steps: <code>reserve_topup</code> keeps it ≥ floor, <code>cash_trap</code> tops up to cap when OC degrades, <code>eis_strip</code> tops up to cap when EIS is in trap mode.
+        </div>
+        <div className="form-grid form-grid--3">
+          <div className="field">
+            <label>Reserve floor (% of pool)<InfoTip>Minimum reserve balance, defended every period. The <code>reserve_topup</code> waterfall step diverts collections whenever reserve drops below this floor. Provides liquidity for missed coupons.</InfoTip></label>
+            <div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.1" value={reserveFloor} disabled={ro} onChange={e => setReserveFloor(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div>
+          </div>
+          <div className="field">
+            <label>Reserve cap (% of pool)<InfoTip>Maximum reserve balance. Once reserve reaches this cap, no further top-ups from <code>cash_trap</code> or <code>eis_strip</code>. Excess flows to originator (Trap mode) or to senior pay-down (Both mode).</InfoTip></label>
+            <div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.reserveCapPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, reserveCapPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Cash trap mechanics — when fires, what happens, how it cures ── */}
+      <div className="struct-section">
+        <div className="struct-section__title">Cash trap mechanics</div>
+        <div className="struct-section__sub" style={{ marginBottom: 14 }}>
+          Defines what the cash trap does when triggered (via OC trigger above) and when it releases. Behaviour controls where the trapped cash goes; cure conditions release the trap when OC recovers.
+        </div>
+        <div className="form-grid form-grid--3">
+          <div className="field"><label>Cash trap behaviour<InfoTip><strong>Trap to reserve until cured:</strong> divert trapped cash to the reserve account (up to the cap above).<br/><strong>Accelerate senior amortisation:</strong> pay down senior principal early instead — senior WAL shortens.<br/><strong>Both:</strong> fill reserve to cap first, then accelerate senior with the remainder.</InfoTip></label><select className="tt-select" value={cashTrap.behaviour} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, behaviour: e.target.value })}><option>Trap to reserve until cured</option><option>Accelerate senior amortisation</option><option>Both</option></select></div>
+          <div className="field"><label>Cumulative loss trigger<InfoTip>Kill-switch threshold. Once cumulative pool losses ÷ initial pool ≥ this %, the deal forcibly switches to amortising mode regardless of revolving window. Stops replenishment; all collections accelerate senior.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.cumLossTriggerPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cumLossTriggerPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
           <div className="field"><label>Cure OC ratio<InfoTip>The OC ratio at which the cash trap is considered "cured" — usually set above the trigger so cure requires a real recovery, not just a flicker over the trigger. Engine releases trapped cash back to normal residual when OC ≥ this value for the consecutive periods below.</InfoTip></label><input className="tt-input tt-input--num" type="number" step="0.01" value={cashTrap.cureOcRatio ?? 1.20} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cureOcRatio: parseFloat(e.target.value) || 0 })} /></div>
           <div className="field"><label>Cure periods<InfoTip>Number of consecutive periods the cure OC ratio must hold for the trap to release. Avoids a one-month bounce being treated as cured. Typical: 2-3 periods.</InfoTip></label><input className="tt-input tt-input--num" type="number" step="1" value={cashTrap.curePeriods ?? 2} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, curePeriods: parseInt(e.target.value) || 1 })} /></div>
         </div>
       </div>
 
+      {/* ── EIS — strip carve-out from natural spread ── */}
       <div className="struct-section">
         <div className="struct-section__head">
           <div className="struct-section__title">Excess Interest Spread (EIS)</div>
           <label className="pill-toggle"><input type="checkbox" checked={eisEnabled} disabled={ro} onChange={e => setEisEnabled(e.target.checked)} /> Enable EIS</label>
         </div>
+        <div className="struct-section__sub" style={{ marginBottom: 12 }}>
+          Optional. Without EIS, the natural excess spread (WAC − weighted investor coupon) flows out as residual. Enabling EIS carves out a defined strip <em>before</em> residual — same total economics, different timing. The strip routes to the reserve account above (Trap) or directly to originator each period (Release).
+        </div>
         {eisEnabled && (
-          <div className="form-grid form-grid--3">
-            <div className="field"><label>EIS rate (% p.a., suggested {Math.max(0, spreadOverWAC).toFixed(2)}%)<InfoTip>Excess Interest Spread. A dedicated monthly carve-out from pool yield, paid before residual. Formula: pool × EIS rate / 12 − period losses. Lets the originator capture excess spread on a predictable basis instead of relying on the lumpy residual line.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.1" value={eisRate} disabled={ro} onChange={e => setEisRate(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div></div>
-            <div className="field"><label>EIS treatment<InfoTip>What happens to the EIS strip cash each period: <strong>Trap into reserve</strong> diverts it to reserve until cured (builds future cushion). <strong>Release to originator periodically</strong> pays it directly each period — predictable income.</InfoTip></label><select className="tt-select" value={eisTreatment} disabled={ro} onChange={e => setEisTreatment(e.target.value)}><option>Trap into reserve account</option><option>Release to originator periodically</option></select></div>
-            <div className="field"><label>Reserve floor (% of pool)<InfoTip>Target reserve balance maintained throughout the deal, expressed as % of initial pool. The reserve_topup waterfall step diverts cash to reserve until this floor is reached. Provides liquidity for missed coupons.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.1" value={reserveFloor} disabled={ro} onChange={e => setReserveFloor(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div></div>
+          <div className="form-grid form-grid--2">
+            <div className="field"><label>EIS rate (% p.a., suggested {Math.max(0, spreadOverWAC).toFixed(2)}%)<InfoTip>The carve-out rate. Formula: pool × EIS rate / 12 − period losses. Setting this ABOVE the natural spread does not give you more money — the strip is capped by available cash. Setting it BELOW means some natural excess still flows to residual normally.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.1" value={eisRate} disabled={ro} onChange={e => setEisRate(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div></div>
+            <div className="field"><label>EIS treatment<InfoTip><strong>Trap into reserve account:</strong> strip cash adds to the reserve (uses the floor/cap configured above). Builds credit enhancement during the deal — rating-agency-friendly.<br/><strong>Release to originator periodically:</strong> strip flows directly to originator each period. Predictable monthly income.</InfoTip></label><select className="tt-select" value={eisTreatment} disabled={ro} onChange={e => setEisTreatment(e.target.value)}><option>Trap into reserve account</option><option>Release to originator periodically</option></select></div>
           </div>
         )}
       </div>
