@@ -153,6 +153,12 @@ function runWaterfallEngine(cfg) {
   let cumServicerM = 0;
   let cumEisM = 0;
   let trapEvents = 0;
+  // Cash-trap cure tracking: once trap activates (oc < trigger), stay
+  // active until OC ≥ cureOcRatio for `curePeriods` consecutive periods.
+  let trapActive = false;
+  let cureStreak = 0;
+  const cureOcRatio = cashTrap?.cureOcRatio ?? 1.20;
+  const cureRequired = Math.max(1, cashTrap?.curePeriods ?? 2);
   let srAccelM = 0;
   const cumLossTriggerPct = cashTrap?.cumLossTriggerPct ?? 100;
   let cumLossKillSwitchHit = false;
@@ -318,7 +324,16 @@ function runWaterfallEngine(cfg) {
           const sr = trancheState.filter(x=>x.type==='Senior').reduce((s,x)=>s+x.notionalM,0);
           const mz = trancheState.filter(x=>x.type==='Mezzanine').reduce((s,x)=>s+x.notionalM,0);
           const oc = (sr + mz) > 0 ? poolBalanceM / (sr + mz) : 999;
+          // Activate trap when OC < trigger. Stay active until cured.
           if (oc < ocTrigger) {
+            trapActive = true;
+            cureStreak = 0;
+          } else if (trapActive) {
+            if (oc >= cureOcRatio) cureStreak++;
+            else cureStreak = 0;
+            if (cureStreak >= cureRequired) { trapActive = false; cureStreak = 0; }
+          }
+          if (trapActive) {
             const cap = pool.outstandingM * ((cashTrap?.reserveCapPct ?? 5) / 100);
             const behaviour = cashTrap?.behaviour || 'Trap to reserve until cured';
             if (behaviour === 'Accelerate senior amortisation') {
@@ -655,16 +670,14 @@ function runTermLoanEngine(cfg) {
 
 // ============ Capital Stack stacked-bar ============
 // Horizontal bar showing tranche shares + OC% as a quick read of the structure.
-// Institutional palette — Senior (navy) calm and recedes; Mezzanine (amber)
-// neutral middle; Junior (orange) warning without screaming "error"; OC
-// (muted emerald) signals protection. Designed to avoid the stoplight effect
-// when Junior sits next to OC.
+// Light institutional palette — all four tranche tones in the same lightness
+// band so the bar reads as a balanced composition, not a contrast war.
 const TRANCHE_TONES = {
-  Senior:    { bg: 'oklch(0.32 0.08 250)',  fg: '#fff' },   // deep navy
-  Mezzanine: { bg: 'oklch(0.68 0.14 70)',   fg: '#fff' },   // warm amber
-  Junior:    { bg: 'oklch(0.62 0.16 40)',   fg: '#fff' },   // burnt orange
-  Custom:    { bg: 'oklch(0.55 0.04 240)',  fg: '#fff' },   // slate
-  OC:        { bg: 'oklch(0.62 0.12 155)',  fg: '#fff' },   // muted emerald
+  Senior:    { bg: 'oklch(0.56 0.08 250)',  fg: '#fff' },   // muted slate-blue
+  Mezzanine: { bg: 'oklch(0.72 0.13 75)',   fg: '#fff' },   // soft amber
+  Junior:    { bg: 'oklch(0.68 0.14 40)',   fg: '#fff' },   // warm coral
+  Custom:    { bg: 'oklch(0.62 0.03 250)',  fg: '#fff' },   // grey-slate
+  OC:        { bg: 'oklch(0.68 0.10 155)',  fg: '#fff' },   // sage green
 };
 const CapitalStack = ({ tranches, ocPct, poolM, currency }) => {
   const segs = [
@@ -1350,6 +1363,33 @@ function StructureScreen(props) {
           </tbody>
         </table>
         <button className="tt-add-row" disabled={ro || tranches.length >= 5} onClick={addT}>+ Add tranche {tranches.length >= 5 && '(max 5)'}</button>
+
+        {/* Capital stack preview — sits inside the tranches section as a "what
+            you just built" recap before moving on to OC and waterfall settings. */}
+        <div className={`struct-summary ${spreadNegative ? 'struct-summary--bad' : ''}`} style={{ marginTop: 16 }}>
+          <div className="struct-section__title">Capital stack preview</div>
+          <div className="struct-section__sub" style={{ marginBottom: 10 }}>
+            Visual summary of the tranche table above. Updates live as you edit sizes and coupons.
+          </div>
+          <CapitalStack
+            tranches={tranches}
+            ocPct={parseFloat(ocPct) || 0}
+            poolM={partC.pool.outstandingM}
+            currency={currency}
+          />
+          <div className="kpi-grid">
+            <div className="kpi-cell"><div className="mini-eyebrow">Total notes issued</div><div className="mono-num">{formatMoney(totalNotesM, currency)}</div></div>
+            <div className="kpi-cell"><div className="mini-eyebrow">Junior buffer</div><div className="mono-num">{formatMoney(juniorBufferM, currency)} ({(juniorBufferM / partC.pool.outstandingM * 100).toFixed(1)}%)</div></div>
+            <div className="kpi-cell"><div className="mini-eyebrow">Advance rate</div><div className="mono-num">{advanceRate.toFixed(1)}%</div></div>
+            <div className="kpi-cell"><div className="mini-eyebrow">Weighted investor coupon</div><div className="mono-num">{(weightedCoupon * 100).toFixed(2)}% p.a.</div></div>
+            <div className="kpi-cell"><div className="mini-eyebrow">Spread over WAC</div><div className="mono-num" style={{ color: spreadNegative ? 'var(--rose-700, #b91c1c)' : 'var(--emerald-700, #065f46)' }}>{spreadOverWAC.toFixed(2)}% p.a.</div></div>
+          </div>
+          {spreadNegative && (
+            <div className="struct-summary__warn">
+              ⚠ Investor coupon exceeds pool WAC. Structure is not viable at these rates.
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ── OC parameters + Cash trap (co-located: OC trigger defines when cash trap fires) ── */}
@@ -1374,7 +1414,8 @@ function StructureScreen(props) {
           <div className="field"><label>Cash trap behaviour<InfoTip><strong>Trap to reserve until cured:</strong> divert trapped cash to reserve (builds cushion).<br/><strong>Accelerate senior amortisation:</strong> pay down senior principal early instead — senior WAL shortens.<br/><strong>Both:</strong> fill reserve to cap first, then accelerate senior with the remainder.</InfoTip></label><select className="tt-select" value={cashTrap.behaviour} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, behaviour: e.target.value })}><option>Trap to reserve until cured</option><option>Accelerate senior amortisation</option><option>Both</option></select></div>
           <div className="field"><label>Reserve cap (% of pool)<InfoTip>Maximum reserve balance. Once reserve reaches this cap, excess trapped cash flows to originator (in Trap mode) or to senior pay-down (in Both mode).</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.reserveCapPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, reserveCapPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
           <div className="field"><label>Cumulative loss trigger<InfoTip>Kill-switch threshold. Once cumulative pool losses ÷ initial pool ≥ this %, the deal forcibly switches to amortising mode regardless of revolving window. Stops replenishment; all collections accelerate senior. Protects investors when the pool deteriorates faster than expected.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.cumLossTriggerPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cumLossTriggerPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
-          <div className="field" style={{ gridColumn: 'span 3' }}><label>Cure condition<InfoTip>Free-text description of when the cash trap "cures" (e.g. OC ratio &gt; 1.20× for 2 consecutive periods). Cosmetic/documentation only — engine uses the trigger above.</InfoTip></label><textarea className="tt-input" rows={2} value={cashTrap.cureCondition} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cureCondition: e.target.value })} /></div>
+          <div className="field"><label>Cure OC ratio<InfoTip>The OC ratio at which the cash trap is considered "cured" — usually set above the trigger so cure requires a real recovery, not just a flicker over the trigger. Engine releases trapped cash back to normal residual when OC ≥ this value for the consecutive periods below.</InfoTip></label><input className="tt-input tt-input--num" type="number" step="0.01" value={cashTrap.cureOcRatio ?? 1.20} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cureOcRatio: parseFloat(e.target.value) || 0 })} /></div>
+          <div className="field"><label>Cure periods<InfoTip>Number of consecutive periods the cure OC ratio must hold for the trap to release. Avoids a one-month bounce being treated as cured. Typical: 2-3 periods.</InfoTip></label><input className="tt-input tt-input--num" type="number" step="1" value={cashTrap.curePeriods ?? 2} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, curePeriods: parseInt(e.target.value) || 1 })} /></div>
         </div>
       </div>
 
@@ -1388,28 +1429,6 @@ function StructureScreen(props) {
             <div className="field"><label>EIS rate (% p.a., suggested {Math.max(0, spreadOverWAC).toFixed(2)}%)<InfoTip>Excess Interest Spread. A dedicated monthly carve-out from pool yield, paid before residual. Formula: pool × EIS rate / 12 − period losses. Lets the originator capture excess spread on a predictable basis instead of relying on the lumpy residual line.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.1" value={eisRate} disabled={ro} onChange={e => setEisRate(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div></div>
             <div className="field"><label>EIS treatment<InfoTip>What happens to the EIS strip cash each period: <strong>Trap into reserve</strong> diverts it to reserve until cured (builds future cushion). <strong>Release to originator periodically</strong> pays it directly each period — predictable income.</InfoTip></label><select className="tt-select" value={eisTreatment} disabled={ro} onChange={e => setEisTreatment(e.target.value)}><option>Trap into reserve account</option><option>Release to originator periodically</option></select></div>
             <div className="field"><label>Reserve floor (% of pool)<InfoTip>Target reserve balance maintained throughout the deal, expressed as % of initial pool. The reserve_topup waterfall step diverts cash to reserve until this floor is reached. Provides liquidity for missed coupons.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.1" value={reserveFloor} disabled={ro} onChange={e => setReserveFloor(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div></div>
-          </div>
-        )}
-      </div>
-
-      <div className={`struct-summary ${spreadNegative ? 'struct-summary--bad' : ''}`}>
-        <div className="struct-section__title">Capital stack</div>
-        <CapitalStack
-          tranches={tranches}
-          ocPct={parseFloat(ocPct) || 0}
-          poolM={partC.pool.outstandingM}
-          currency={currency}
-        />
-        <div className="kpi-grid">
-          <div className="kpi-cell"><div className="mini-eyebrow">Total notes issued</div><div className="mono-num">{formatMoney(totalNotesM, currency)}</div></div>
-          <div className="kpi-cell"><div className="mini-eyebrow">Junior buffer</div><div className="mono-num">{formatMoney(juniorBufferM, currency)} ({(juniorBufferM / partC.pool.outstandingM * 100).toFixed(1)}%)</div></div>
-          <div className="kpi-cell"><div className="mini-eyebrow">Advance rate</div><div className="mono-num">{advanceRate.toFixed(1)}%</div></div>
-          <div className="kpi-cell"><div className="mini-eyebrow">Weighted investor coupon</div><div className="mono-num">{(weightedCoupon * 100).toFixed(2)}% p.a.</div></div>
-          <div className="kpi-cell"><div className="mini-eyebrow">Spread over WAC</div><div className="mono-num" style={{ color: spreadNegative ? 'var(--rose-700, #b91c1c)' : 'var(--emerald-700, #065f46)' }}>{spreadOverWAC.toFixed(2)}% p.a.</div></div>
-        </div>
-        {spreadNegative && (
-          <div className="struct-summary__warn">
-            ⚠ Investor coupon exceeds pool WAC. Structure is not viable at these rates.
           </div>
         )}
       </div>

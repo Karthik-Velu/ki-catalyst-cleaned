@@ -2646,20 +2646,23 @@
   transform: translateX(-50%);
   background: var(--ink-900, #0f172a);
   color: #fff;
-  padding: 8px 12px;
+  padding: 10px 14px;
   border-radius: 6px;
-  font-size: 11px;
-  line-height: 1.45;
+  font-size: 11.5px;
+  line-height: 1.5;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.15s, visibility 0.15s;
-  z-index: 1000;
+  z-index: 9999;
   text-align: left;
   font-weight: 400;
   white-space: normal;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  min-width: 200px;
 }
+/* Ensure containers don't clip the bubble */
+.struct-section, .field, .form-grid { overflow: visible; }
 .info-tip__bubble::after {
   content: '';
   position: absolute;
@@ -3638,29 +3641,33 @@ input[type="date"].tt-input { font-family: var(--font-sans); }
   background: var(--ink-50);
 }
 
-/* Structure Summary card — stronger contrast, better layout */
+/* Capital stack summary — light, compact, sits alongside the tranche table
+   as a "what you just built" preview rather than a dramatic dark island. */
 .struct .struct-summary {
-  background: linear-gradient(135deg, oklch(0.18 0.02 250), oklch(0.12 0.02 250));
-  color: #fff;
-  border-radius: 14px;
-  padding: 22px 26px;
-  border: 1px solid oklch(0.28 0.04 250);
-  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.15);
+  background: #fff;
+  color: var(--ink-900);
+  border-radius: 10px;
+  padding: 14px 18px;
+  border: 1px solid var(--ink-200);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
   display: block;
 }
 .struct .struct-summary > .struct-section__title {
-  color: var(--amber-400);
+  color: var(--ink-500);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
-  margin-bottom: 16px;
+  letter-spacing: 0.08em;
+  margin-bottom: 10px;
   display: block;
 }
 .struct .struct-summary .kpi-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 24px;
+  gap: 14px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ink-100);
 }
 .struct .struct-summary .kpi-cell {
   background: transparent !important;
@@ -3668,26 +3675,27 @@ input[type="date"].tt-input { font-family: var(--font-sans); }
   padding: 0 !important;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .struct .struct-summary .mini-eyebrow {
-  color: oklch(0.65 0.04 250);
+  color: var(--ink-500);
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
 }
 .struct .struct-summary .mono-num {
-  color: #fff !important;
-  font-size: 18px;
-  font-weight: 700;
+  color: var(--ink-900) !important;
+  font-size: 15px;
+  font-weight: 600;
   font-family: var(--font-mono);
   letter-spacing: -0.01em;
   line-height: 1.25;
 }
 .struct .struct-summary--bad {
-  background: linear-gradient(135deg, oklch(0.32 0.14 25), oklch(0.22 0.12 25));
-  border-color: oklch(0.45 0.18 25);
+  background: oklch(0.99 0.012 30);
+  border-color: oklch(0.82 0.08 30);
 }
+.struct .struct-summary--bad .mono-num { color: var(--bad-700) !important; }
 
 /* Buttons — bigger, more presence */
 .struct .primary-btn {
