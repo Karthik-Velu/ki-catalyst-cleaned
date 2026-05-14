@@ -50,3 +50,94 @@ The ingestion layer (Module 1) maps all originator data into a single internal s
 - Pool Construction must support a pre-defined pool flow where the pool is supplied and the lender optimises by swapping out ~10–20 % ([business stakeholder]). Prototype shows this as Review mode with segment-level ECL flags + segment swap workflow.
 
 Full doc: `Phase_1_Scope_and_Feedback.md` (Word version: `Phase_1_Scope_and_Feedback.docx`).
+
+## Structuring (Part C) — engine & UI architecture
+
+> Detailed gap-closure history: `Structuring_Engine_Gaps_Plan.md`. Six chunks shipped (PRs #48–57). The engine now drives every UI configuration field — no theatrical inputs.
+
+### Where the logic lives — `src/structuring.jsx`
+
+- **`runWaterfallEngine(cfg)`** — securitisation per-period engine. Reads pool, tranches, OC/EIS/reserve config, expense list, priority lists (revolving + amortising), cash-trap config, eligibility rules, scenario overlays. Returns periods array + tranche cashflows + originator cashflows + summary metrics.
+- **`runTermLoanEngine(cfg)`** — Term Loan engine. Charge type (Fixed/Floating), ACR floor + breach action (Cash sweep / Top-up / Default trigger), origination fee, prepay penalty, repayment frequency, NPV at cost of funds. Engine recovers pool collateral on default-trigger end.
+- **`runBreakeven(baseCfg, trancheType, baseEngine)`** — binary search on `lossMult` for the smallest multiple at which tranche IRR ≤ 0. Uses the full engine config (not simplified defaults).
+- **`computeNPV(cashflows, ratePa)` / `computeIRR(cashflows)`** — shared financial helpers.
+- **`computeEligibilityFactor(rules)`** — translates filter-rule density into a 0.70–1.00 quality factor applied to replenishment pool ECL.
+
+### Reserve account semantics
+
+There is **one physical reserve account** (`reserveM` in the engine) with two configured bounds:
+- **Reserve floor (% of pool)** — minimum. `reserve_topup` waterfall step keeps reserve ≥ floor by diverting collections.
+- **Reserve cap (% of pool)** — maximum. Limits how much `cash_trap` (in Trap or Both mode) and `eis_strip` (in Trap treatment) can add.
+
+Three waterfall steps fill the same account: `reserve_topup`, `cash_trap`, `eis_strip`. The UI exposes floor and cap as separate fields but they're bounds on the same `reserveM`.
+
+### Cash trap mechanic
+
+Activates when `OC ratio < OC trigger`. Once active, stays active until `OC ≥ Cure OC ratio` for `Cure periods` consecutive periods (closed-loop, not text). Behaviour controls where trapped cash goes:
+- **Trap to reserve until cured** — adds to reserve up to cap
+- **Accelerate senior amortisation** — pays down senior principal early (senior WAL shortens)
+- **Both** — fills reserve to cap first, then accelerates senior with remainder
+
+Separately, a **cumulative loss kill-switch** forces amortising mode once `cumLosses / poolInitial ≥ trigger %` — replenishment stops, deal winds down.
+
+### Junior form mechanics (three distinct cashflow profiles)
+
+Selector lives on the **junior tranche row** as a single 4-state inline dropdown (no separate "Junior form" global field):
+
+- **Sold (Sub Note)** — junior is a real note sold externally. Originator gets no junior cashflow. Note balance writes down by losses.
+- **Retained · Sub Note** — junior held by originator. Cash advance reduced by junior notional. Junior coupon + principal fold into originator cashflows.
+- **Retained · Cash FD** — originator posts FD at month 0 (real outflow). FD account drains by losses. Residual FD released at maturity. No periodic coupon.
+- **Retained · First-Loss Guarantee** — no month-0 outflow (contingent). FLG buffer drains by losses; each drain triggers a **negative** originator cashflow (FLG call). No release at maturity for unused capacity.
+
+### Waterfall priority order — structural constraints enforced
+
+The drag-drop priority list blocks moves that violate real-world seniority:
+
+- Expenses must be first
+- Senior interest before Mezz interest before Junior principal
+- Senior principal before Mezz principal before Junior principal
+- Interest before principal within the same tranche
+- Cash trap before EIS strip before Residual
+- Residual must be the very last line
+
+Illegal drops are blocked at the drop handler with an inline error banner naming the specific pair.
+
+### Eligibility rules — drive replenishment quality
+
+`computeEligibilityFactor(rules)` returns 0.70–1.00 based on the count of active conditions in the eligibility rule set. Tighter rules → lower factor → lower-ECL replenishment pool → `effectiveEclRate` drifts down period-by-period during the revolving window. This makes the eligibility rules **drive the engine**, not just decorate the UI.
+
+### Methodology flowchart
+
+`WaterfallFlowchart` component (in `src/structuring.jsx`) renders a config-aware per-period flow diagram. Reads live state (priority list, junior form, EIS, cash trap, structure mode) and shows:
+
+- Only the priority steps that are actually active under the current config (filters out replenishment for static, jr_principal for Cash FD/FLG, eis_strip when disabled)
+- Cumulative-loss kill-switch diamond only for revolving deals
+- Live numbers traced to config source (`from OC trigger`, `from Cum loss trigger`, `from Cure OC ratio`)
+- Loss-absorption side-bar that adapts to the active junior form
+
+The flowchart is the analyst-facing explanation of what the engine does.
+
+## UI conventions for the structuring screens
+
+- **InfoTip atom** (`src/atoms.jsx`) — small (i) icon next to jargon labels. Use it next to every term that a financial-newcomer might not know: OC trigger, EIS rate, cash trap behaviour, ACR floor, etc. Containers must have `overflow: visible` so the tooltip isn't clipped.
+- **Structured over free-text**: any config that feeds the engine must be structured fields (numbers, dropdowns), not textareas. Free-text fields don't drive engine logic and create the appearance of theatre.
+- **Trace numbers to source**: when a number appears in derived UI (flowchart, summary, viability tests), annotate it with its config source — e.g. `8% (from Cum loss trigger)`.
+- **Selects in narrow grids**: default `.tt-select { min-width: 165px }`. For columns with long option text (junior retention selector with "Retained · First-Loss Guarantee"), apply `min-width: 190px` via a `tt-select--wide` class or column-specific CSS — table-scoped overrides will compete with these.
+- **Capital stack is a "what you just built" preview** that lives **inside** the tranche table section (not as a standalone block). It's a visual recap, not a configuration unit.
+
+## Shared reusable components
+
+| Component | File | Purpose |
+|---|---|---|
+| `InfoTip` | `src/atoms.jsx` | Tooltip on jargon labels |
+| `FilterBar` | `src/filter_bar.jsx` | Page-level filter chips with `pageId` scoping |
+| `SuggestCohortsPanel` | `src/suggest_cohorts.jsx` | Analytics-side cohort discovery (Cross-dim + Cohort list) for TM, Vintage, LGD |
+| `SuggestKnockoutsPanel` | `src/suggest_knockouts.jsx` | Pool-side exclusion-rule generator (Cohort knock-out + Cross-dim knock-out) with objective + constraint + greedy auto-select; used by Pool Optimizer, Pool Workbench, Pool Review (review mode) |
+| `WaterfallFlowchart` | `src/structuring.jsx` | Config-aware methodology diagram for the securitisation waterfall |
+
+## Hard-won lessons
+
+- **The prototype is the spec** — for the Module 2 design doc, lift the engine semantics straight from `runWaterfallEngine` / `runTermLoanEngine`. The Jira C-series tickets reference both PR numbers (#48–57) and this engine implementation.
+- **CSS specificity gotchas** — `.struct .struct-summary` at high line numbers will override `.struct-summary` rules above; always grep all occurrences when changing a styled component.
+- **Branch hygiene** — rebase onto origin/main before opening a PR; the auto-merge will conflict on overlapping commits otherwise.
+
