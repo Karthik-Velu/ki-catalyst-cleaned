@@ -1,0 +1,1079 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterfall Configs & Calculations — ki Catalyst</title>
+<style>
+  :root {
+    --ink-900: #0f172a;
+    --ink-800: #1e293b;
+    --ink-700: #334155;
+    --ink-600: #475569;
+    --ink-500: #64748b;
+    --ink-400: #94a3b8;
+    --ink-300: #cbd5e1;
+    --ink-200: #e2e8f0;
+    --ink-100: #f1f5f9;
+    --ink-50:  #f8fafc;
+    --teal-700: #0e7490;
+    --teal-600: #0891b2;
+    --teal-50:  #ecfeff;
+    --amber-700: #b45309;
+    --amber-500: #f59e0b;
+    --amber-50:  #fffbeb;
+    --rose-700: #b91c1c;
+    --rose-500: #ef4444;
+    --rose-50:  #fef2f2;
+    --emerald-700: #047857;
+    --emerald-600: #059669;
+    --emerald-50:  #ecfdf5;
+    --violet-700: #6d28d9;
+    --violet-50: #f5f3ff;
+    --indigo-700: #4338ca;
+    --indigo-50: #eef2ff;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+  body {
+    margin: 0;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink-900);
+    background: #fff;
+    line-height: 1.6;
+    font-size: 15px;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 880px);
+    gap: 40px;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 32px 28px 80px;
+  }
+  /* Sidebar */
+  aside {
+    position: sticky;
+    top: 16px;
+    align-self: start;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+    border-right: 1px solid var(--ink-200);
+    padding-right: 16px;
+    font-size: 13.5px;
+  }
+  aside .brand {
+    font-weight: 700;
+    color: var(--teal-700);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 11px;
+    margin-bottom: 4px;
+  }
+  aside h1 {
+    font-size: 14px;
+    margin: 0 0 16px;
+    color: var(--ink-900);
+    line-height: 1.35;
+  }
+  aside nav { display: flex; flex-direction: column; gap: 2px; }
+  aside nav a {
+    color: var(--ink-600);
+    text-decoration: none;
+    padding: 4px 8px;
+    border-radius: 4px;
+    border-left: 2px solid transparent;
+  }
+  aside nav a:hover { background: var(--ink-50); color: var(--ink-900); }
+  aside nav a.active { color: var(--teal-700); border-left-color: var(--teal-600); background: var(--teal-50); }
+  aside nav .sub { padding-left: 20px; font-size: 12.5px; }
+
+  main h1 {
+    font-size: 30px;
+    margin: 0 0 8px;
+    color: var(--ink-900);
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+  main > .subtitle {
+    color: var(--ink-500);
+    margin-bottom: 32px;
+    font-size: 15px;
+  }
+  main h2 {
+    font-size: 22px;
+    margin: 48px 0 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ink-200);
+    color: var(--ink-900);
+    letter-spacing: -0.01em;
+  }
+  main h2:first-of-type { border-top: none; padding-top: 0; margin-top: 32px; }
+  main h3 {
+    font-size: 16.5px;
+    margin: 24px 0 10px;
+    color: var(--ink-800);
+    font-weight: 700;
+  }
+  main h4 {
+    font-size: 14px;
+    margin: 18px 0 6px;
+    color: var(--ink-700);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+  main p { margin: 0 0 14px; }
+  main strong { color: var(--ink-900); font-weight: 700; }
+  main em { font-style: italic; color: var(--ink-700); }
+
+  /* Code & formulas */
+  code {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 13px;
+    background: var(--ink-100);
+    padding: 1px 6px;
+    border-radius: 4px;
+    color: var(--ink-800);
+  }
+  pre {
+    background: var(--ink-50);
+    border: 1px solid var(--ink-200);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--ink-800);
+    margin: 12px 0 18px;
+  }
+  pre code {
+    background: transparent;
+    padding: 0;
+    font-size: inherit;
+  }
+  .formula {
+    background: var(--indigo-50);
+    border: 1px solid #ddd6fe;
+    border-left: 3px solid var(--indigo-700);
+    padding: 10px 14px;
+    border-radius: 6px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 13px;
+    margin: 10px 0 16px;
+    color: var(--ink-800);
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0 22px;
+    font-size: 13.5px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--ink-200);
+    vertical-align: top;
+  }
+  th {
+    background: var(--ink-50);
+    color: var(--ink-700);
+    font-weight: 700;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  td code { font-size: 12px; }
+  td.num { font-family: "JetBrains Mono", monospace; text-align: right; }
+
+  /* Callouts */
+  .callout {
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin: 16px 0 22px;
+    border: 1px solid;
+  }
+  .callout--example {
+    background: var(--teal-50);
+    border-color: #a5f3fc;
+  }
+  .callout--example .label {
+    color: var(--teal-700);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 10.5px;
+    margin-bottom: 8px;
+  }
+  .callout--warn {
+    background: var(--amber-50);
+    border-color: #fde68a;
+  }
+  .callout--warn .label {
+    color: var(--amber-700);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 10.5px;
+    margin-bottom: 8px;
+  }
+  .callout--note {
+    background: var(--ink-50);
+    border-color: var(--ink-200);
+  }
+  .callout--note .label {
+    color: var(--ink-600);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 10.5px;
+    margin-bottom: 8px;
+  }
+
+  /* Capital stack visual */
+  .stack-bar {
+    display: flex;
+    height: 36px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid var(--ink-200);
+    margin: 12px 0 6px;
+  }
+  .stack-seg {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .stack-bar .sr { background: #475569; }
+  .stack-bar .mz { background: #f59e0b; }
+  .stack-bar .jr { background: #fb923c; }
+  .stack-bar .oc { background: #34d399; }
+  .stack-legend {
+    display: flex;
+    gap: 18px;
+    font-size: 12px;
+    color: var(--ink-600);
+    margin-bottom: 18px;
+  }
+  .stack-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .stack-legend i {
+    display: inline-block; width: 11px; height: 11px; border-radius: 2px;
+  }
+
+  /* Three-up junior form comparison */
+  .three-up {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin: 16px 0 22px;
+  }
+  .three-up .card {
+    border: 1px solid var(--ink-200);
+    border-radius: 10px;
+    padding: 14px 16px;
+    background: #fff;
+  }
+  .three-up h4 { margin-top: 0; }
+  .three-up .card.sub  { border-top: 3px solid var(--indigo-700); }
+  .three-up .card.fd   { border-top: 3px solid var(--emerald-600); }
+  .three-up .card.flg  { border-top: 3px solid var(--rose-500); }
+  .three-up .key { color: var(--ink-500); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 8px; }
+  .three-up .val { font-size: 13.5px; color: var(--ink-800); margin-bottom: 4px; }
+
+  /* Mini ascii flow */
+  .ascii-flow {
+    background: var(--ink-50);
+    border: 1px solid var(--ink-200);
+    border-radius: 8px;
+    padding: 14px 16px;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: var(--ink-800);
+    margin: 14px 0 20px;
+    white-space: pre;
+    overflow-x: auto;
+  }
+
+  /* Reserve stack diagram */
+  .reserve {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    gap: 10px;
+    align-items: stretch;
+    margin: 16px 0;
+  }
+  .reserve__col {
+    background: linear-gradient(to top, #ecfdf5, #ddd6fe);
+    border: 1px solid var(--ink-200);
+    border-radius: 8px;
+    height: 240px;
+    position: relative;
+    overflow: hidden;
+  }
+  .reserve__line {
+    position: absolute;
+    left: 0; right: 0;
+    border-top: 1px dashed var(--ink-700);
+    text-align: right;
+    padding-right: 6px;
+    font-size: 11px;
+    color: var(--ink-700);
+  }
+  .reserve__label-list { font-size: 13px; color: var(--ink-700); display: flex; flex-direction: column; justify-content: space-around; }
+  .reserve__label-list b { color: var(--ink-900); }
+
+  /* Footer */
+  footer {
+    margin-top: 50px;
+    padding-top: 18px;
+    border-top: 1px solid var(--ink-200);
+    color: var(--ink-500);
+    font-size: 12px;
+  }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    aside { position: static; max-height: none; border-right: none; border-bottom: 1px solid var(--ink-200); padding-bottom: 16px; padding-right: 0; }
+    .three-up { grid-template-columns: 1fr; }
+  }
+
+  /* Print */
+  @media print {
+    aside { display: none; }
+    .layout { grid-template-columns: 1fr; padding: 0; }
+    body { font-size: 11pt; }
+    pre, .formula, .callout, table { page-break-inside: avoid; }
+    h2 { page-break-before: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<!-- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -->
+<aside>
+  <div class="brand">ki Catalyst · Reference</div>
+  <h1>Waterfall Configs & Calculations</h1>
+  <nav id="toc">
+    <a href="#overview">Overview</a>
+    <a href="#worked-example">Worked example pool</a>
+    <a href="#inputs">1. Engine inputs</a>
+    <a href="#algorithm">2. Per-period algorithm</a>
+    <a href="#steps">3. Waterfall step formulas</a>
+    <a href="#reserve">4. Reserve account</a>
+    <a href="#cash-trap">5. Cash trap mechanic</a>
+    <a href="#junior">6. Junior form mechanics</a>
+    <a href="#eligibility">7. Replenishment quality</a>
+    <a href="#eis">8. EIS strip</a>
+    <a href="#priority">9. Priority constraints</a>
+    <a href="#term-loan">10. Term Loan engine</a>
+    <a href="#analytics">11. Break-even / NPV</a>
+    <a href="#scenarios">12. Scenario overlays</a>
+    <a href="#viability">13. Viability verdict</a>
+    <a href="#originator">14. Originator economics</a>
+    <a href="#refs">15. Implementation</a>
+    <a href="#simplifications">16. Open simplifications</a>
+  </nav>
+</aside>
+
+<!-- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -->
+<main>
+
+<h1>Waterfall Configs & Calculations</h1>
+<p class="subtitle">Authoritative reference for the structuring engine — every configurable field, every formula, every conditional branch. Engine in <code>src/structuring.jsx → runWaterfallEngine</code> is the source; this document explains it in plain English with worked examples.</p>
+
+<!-- ─── OVERVIEW ─── -->
+<h2 id="overview">Overview</h2>
+<p>The structuring engine is a deterministic month-by-month simulation of a securitisation deal. Given a pool of loans, a tranche stack, an over-collateralisation cushion, an expense schedule, and a priority order for distributing cash, it produces:</p>
+<ul>
+  <li>A full period-by-period cashflow schedule</li>
+  <li>Per-tranche realised IRR, WAL, modified duration, cash-on-cash</li>
+  <li>Originator IRR, NPV at cost of funds, total residual</li>
+  <li>Reserve trajectory, cumulative losses, OC ratio over time</li>
+  <li>Scenario sensitivities (mild stress, severe stress, custom)</li>
+  <li>Break-even loss multiples per tranche</li>
+  <li>Viability verdict (six structural tests)</li>
+</ul>
+<p>Every configurable input drives a number on the right-hand side of the screen. No theatrical fields.</p>
+
+<!-- ─── WORKED EXAMPLE ─── -->
+<h2 id="worked-example">Worked example pool</h2>
+<p>The worked numbers throughout this doc assume the following deal (the default Kwanza Finance Agri+MSME pool in the prototype):</p>
+<table>
+  <thead>
+    <tr><th>Pool attribute</th><th>Value</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Outstanding principal</td><td class="num">KES 2,420 M</td></tr>
+    <tr><td>WAC (weighted-avg coupon)</td><td class="num">18.50% p.a.</td></tr>
+    <tr><td>ECL rate (annual)</td><td class="num">4.80% p.a.</td></tr>
+    <tr><td>Average remaining tenor</td><td class="num">24 months</td></tr>
+    <tr><td>Loan count</td><td class="num">1,847</td></tr>
+  </tbody>
+</table>
+
+<p><strong>Capital stack:</strong></p>
+<div class="stack-bar">
+  <div class="stack-seg sr" style="width: 75%">75% Senior</div>
+  <div class="stack-seg mz" style="width: 8%">8% Mz</div>
+  <div class="stack-seg jr" style="width: 5%">5% Jr</div>
+  <div class="stack-seg oc" style="width: 12%">12% OC</div>
+</div>
+<div class="stack-legend">
+  <span><i style="background:#475569"></i> Senior · KES 1.815 B @ 14% · 24m amortising</span>
+  <span><i style="background:#f59e0b"></i> Mezz · KES 194 M @ 18% · 24m amortising</span>
+  <span><i style="background:#fb923c"></i> Junior · KES 121 M @ 22% · 30m Bullet · Sub Note retained</span>
+  <span><i style="background:#34d399"></i> OC · KES 290 M (12%)</span>
+</div>
+
+<p>Other defaults: EIS rate 2% Trap into reserve, Reserve floor 1%, Reserve cap 5%, OC trigger 1.10×, Cure OC ratio 1.20× for 2 consecutive periods, Cum loss kill-switch 8%, structure Revolving months 1–18.</p>
+
+<!-- ─── 1. ENGINE INPUTS ─── -->
+<h2 id="inputs">1. Engine inputs at a glance</h2>
+
+<h3>Pool</h3>
+<table>
+  <thead><tr><th>Field</th><th>Default</th><th>What it controls</th></tr></thead>
+  <tbody>
+    <tr><td><code>pool.outstandingM</code></td><td>2,420 M</td><td>Starting pool balance</td></tr>
+    <tr><td><code>pool.eclRate</code></td><td>4.80%</td><td>Starting annual ECL</td></tr>
+    <tr><td><code>pool.wacAnnual</code></td><td>18.50%</td><td>Pool weighted-avg coupon</td></tr>
+    <tr><td><code>pool.tenorMonthsAvg</code></td><td>24</td><td>Average remaining tenor</td></tr>
+  </tbody>
+</table>
+
+<h3>Tranches</h3>
+<table>
+  <thead><tr><th>Field</th><th>Default (Senior / Mezz / Junior)</th><th>What it controls</th></tr></thead>
+  <tbody>
+    <tr><td><code>sizePct</code></td><td>75 / 8 / 5</td><td>% of pool issued as that tranche</td></tr>
+    <tr><td><code>couponPa</code></td><td>14 / 18 / 22</td><td>Coupon rate p.a.</td></tr>
+    <tr><td><code>tenorMonths</code></td><td>24 / 24 / 30</td><td>Tranche tenor</td></tr>
+    <tr><td><code>repayment</code></td><td>Amortising / Amortising / Bullet</td><td>Principal profile</td></tr>
+    <tr><td><code>retained</code></td><td>false / false / true</td><td>Originator holds the tranche → cashflows fold into originator IRR; month-0 cash advance drops by retained notional</td></tr>
+  </tbody>
+</table>
+
+<h3>OC, EIS, Reserve</h3>
+<table>
+  <thead><tr><th>Field</th><th>Default</th><th>What it controls</th></tr></thead>
+  <tbody>
+    <tr><td><code>ocPct</code></td><td>12%</td><td>Over-collateralisation cushion (not issued as notes)</td></tr>
+    <tr><td><code>ocTrigger</code></td><td>1.10×</td><td>OC ratio threshold below which cash trap activates</td></tr>
+    <tr><td><code>reserveFloor</code></td><td>1%</td><td>Minimum reserve, defended by <code>reserve_topup</code></td></tr>
+    <tr><td><code>cashTrap.reserveCapPct</code></td><td>5%</td><td>Maximum reserve, cap for <code>cash_trap</code> and <code>eis_strip</code></td></tr>
+    <tr><td><code>eisEnabled</code></td><td>true</td><td>Whether the <code>eis_strip</code> waterfall step runs</td></tr>
+    <tr><td><code>eisRate</code></td><td>2%</td><td>Carve-out rate p.a. for EIS</td></tr>
+    <tr><td><code>eisTreatment</code></td><td>Trap into reserve</td><td>Strip → reserve <em>or</em> Strip → originator directly</td></tr>
+  </tbody>
+</table>
+
+<h3>Cash trap behaviour</h3>
+<table>
+  <thead><tr><th>Field</th><th>Default</th><th>What it controls</th></tr></thead>
+  <tbody>
+    <tr><td><code>cashTrap.behaviour</code></td><td>Trap to reserve until cured</td><td>Trap / Accelerate senior / Both</td></tr>
+    <tr><td><code>cashTrap.cureOcRatio</code></td><td>1.20×</td><td>OC ratio at which trap can cure</td></tr>
+    <tr><td><code>cashTrap.curePeriods</code></td><td>2</td><td>Consecutive periods cure must hold</td></tr>
+    <tr><td><code>cashTrap.cumLossTriggerPct</code></td><td>8%</td><td>Kill-switch — forces amortising when cum losses exceed this</td></tr>
+  </tbody>
+</table>
+
+<h3>Structure mode</h3>
+<table>
+  <thead><tr><th>Field</th><th>Default</th><th>What it controls</th></tr></thead>
+  <tbody>
+    <tr><td><code>structureMode</code></td><td>revolving</td><td>static <em>or</em> revolving</td></tr>
+    <tr><td><code>revolvingStart</code> / <code>revolvingEnd</code></td><td>1 / 18</td><td>Months of revolving window</td></tr>
+    <tr><td><code>replenishMode</code></td><td>pct_principal</td><td>pct_principal <em>or</em> fixed</td></tr>
+    <tr><td><code>replenishPct</code></td><td>100%</td><td>Cap as % of <code>schedPr</code></td></tr>
+    <tr><td><code>eligibilityRules</code></td><td>(filter rule tree)</td><td>Drives replenishment pool quality factor (§7)</td></tr>
+  </tbody>
+</table>
+
+<h3>Conventions</h3>
+<table>
+  <thead><tr><th>Field</th><th>Default</th><th>What it controls</th></tr></thead>
+  <tbody>
+    <tr><td><code>paymentFrequency</code></td><td>Monthly</td><td>Monthly / Quarterly / Annual — gates which months pay</td></tr>
+    <tr><td><code>dayCount</code></td><td>Act/365</td><td>Act/365 / Act/360 / 30/360 — multiplier on monthly fraction</td></tr>
+    <tr><td><code>collectionLagDays</code></td><td>5</td><td>Days between borrower payment and SPV cash availability</td></tr>
+  </tbody>
+</table>
+
+<h3>Scenario overlays</h3>
+<table>
+  <thead><tr><th>Field</th><th>Default</th><th>What it controls</th></tr></thead>
+  <tbody>
+    <tr><td><code>lossMult</code></td><td>1.0×</td><td>Multiplier on monthly ECL</td></tr>
+    <tr><td><code>cprPct</code></td><td>0%</td><td>Annual constant prepayment rate</td></tr>
+    <tr><td><code>haircutBps</code></td><td>0</td><td>Reduces pool WAC by this many bps</td></tr>
+    <tr><td><code>timing</code></td><td>Uniform</td><td>Uniform / Front / Back loss timing</td></tr>
+    <tr><td><code>timingPivotMonth</code></td><td>12</td><td>Front/Back pivot month</td></tr>
+    <tr><td><code>shockMonth</code> + <code>shockPct</code></td><td>null / 0</td><td>One-off loss shock at a specific month</td></tr>
+  </tbody>
+</table>
+
+<!-- ─── 2. ALGORITHM ─── -->
+<h2 id="algorithm">2. Per-period algorithm</h2>
+<p>For each month <code>m</code> from 1 to <code>tenor + 6</code>, the engine runs this loop:</p>
+
+<div class="ascii-flow">┌────────────────────────────────────────────────────────────────────┐
+│  1. Kill-switch check                                              │
+│     if cumLosses / poolInitial ≥ cumLossTriggerPct → kill-switch   │
+│                                                                     │
+│  2. Determine mode                                                 │
+│     isRevolving = !killSwitch && mode == revolving                 │
+│                  && revolvingStart ≤ m ≤ revolvingEnd              │
+│     order = isRevolving ? priorityRev : priorityAmort              │
+│                                                                     │
+│  3. Compute collections                                            │
+│     schedInt = poolBalance × WAC × dayCount × (1 - haircut) / 12   │
+│     schedPr  = isRevolving ? poolBalance × 0.04                    │
+│                            : poolBalance / monthsLeft              │
+│     timing   = Front/Back multiplier on losses                     │
+│     losses   = poolBalance × periodEclRate × timing                │
+│     prepay   = poolBalance × monthlyCPR                            │
+│                                                                     │
+│  4. Apply junior first-loss absorption (§6)                        │
+│     - Sub Note: junior balance writes down                         │
+│     - Cash FD : juniorFD account drains                            │
+│     - FLG     : flgBuffer drains, originator gets negative CF      │
+│                                                                     │
+│  5. Net collections available to waterfall                         │
+│     netColl = max(0, schedInt + schedPr + prepay - losses)         │
+│              (adjusted for collection lag)                         │
+│                                                                     │
+│  6. Walk priority list top-down                                    │
+│     for each enabled step in order:                                │
+│         due       = step's formula                                 │
+│         paid      = min(due, runningCash)                          │
+│         shortfall = due - paid                                     │
+│         runningCash -= paid                                        │
+│         (route paid to reserve / tranche / originator / ...)       │
+│                                                                     │
+│  7. Update balances                                                │
+│     poolBalance  -= (schedPr + prepay + losses)                    │
+│     poolBalance  += replenish (if revolving)                       │
+│     trancheNotional -= principal paid                              │
+│     reserve     += topups + trapped + EIS-trapped                  │
+│                                                                     │
+│  8. Compute OC ratio for next period                               │
+│     OC = poolBalance / (seniorNotional + mezzNotional)             │
+└────────────────────────────────────────────────────────────────────┘</div>
+
+<div class="callout callout--example">
+  <div class="label">Worked example — Month 6 of the Kwanza deal</div>
+  <p>Pool at start of month: <code>2,300 M</code>. WAC 18.5%, ECL 4.8%, no scenario stress.</p>
+  <ul style="margin: 8px 0;">
+    <li><code>schedInt = 2,300 × 0.185 / 12 = 35.46 M</code></li>
+    <li><code>schedPr  = 2,300 × 0.04 = 92.00 M</code> (revolving)</li>
+    <li><code>losses   = 2,300 × 0.048 / 12 × 1.0 = 9.20 M</code> (uniform timing)</li>
+    <li><code>prepay   = 0</code> (CPR 0% in base)</li>
+    <li><code>netColl  = 35.46 + 92.00 + 0 − 9.20 = 118.26 M</code></li>
+  </ul>
+  <p>Of this <code>118.26 M</code>: ~<code>3 M</code> expenses, ~<code>21.2 M</code> senior interest, ~<code>2.9 M</code> mezz interest, ~<code>0.5 M</code> reserve top-up, <code>92 M</code> replenishment back into pool, ~<code>3.8 M</code> EIS strip to reserve, remainder ≈ <code>0</code> residual.</p>
+</div>
+
+<!-- ─── 3. STEP FORMULAS ─── -->
+<h2 id="steps">3. Waterfall step formulas</h2>
+<p>The priority list is just an ordered set of these step IDs. The engine evaluates each step's <code>amountDue</code>, pays <code>min(due, runningCash)</code>, and tracks the shortfall.</p>
+
+<h3>expenses</h3>
+<p>Sum across all configured expense lines. Each line uses one of five basis types:</p>
+<div class="formula">
+fixed_per_period:    rate<br>
+pct_pool_pa:         poolBalance × rate/100 / 12<br>
+pct_collections:     netColl × rate/100<br>
+pct_notes_pa:        initialNotes × rate/100 / 12<br>
+per_loan:            pool.loans × rate / 1,000,000
+</div>
+<p><code>initialNotes</code> excludes junior unless <code>juniorForm == 'Subordinated Note'</code> — Cash FD and FLG aren't notes, so they don't add to the expense base.</p>
+
+<h3>sr_interest / mz_interest</h3>
+<div class="formula">trancheNotional × couponPa / 12 × dayCountFactor</div>
+<p>Paid only on cycle months when <code>paymentFrequency != Monthly</code>. Day-count factor:</p>
+<ul>
+  <li>Act/365 → 1.0</li>
+  <li>Act/360 → 365/360 ≈ 1.0139 (~1.39% more interest accrued)</li>
+  <li>30/360 → 1.0 (equivalent to Act/365 in a monthly model)</li>
+</ul>
+
+<h3>sr_principal / mz_principal / jr_principal</h3>
+<div class="formula">
+if repayment == 'Bullet':<br>
+&nbsp;&nbsp;return (m == tenor) ? notional : 0<br>
+else:<br>
+&nbsp;&nbsp;return notional / max(1, tenor - (m - 1))
+</div>
+<p><code>jr_principal</code> returns <code>0</code> when junior form is Cash FD or FLG — those aren't notes and don't pay principal.</p>
+
+<h3>reserve_topup</h3>
+<div class="formula">
+if !eisEnabled: return 0<br>
+target = poolInitial × reserveFloor / 100<br>
+return max(0, target - reserveBalance)
+</div>
+
+<h3>replenishment</h3>
+<div class="formula">
+if !isRevolving: return 0<br>
+if replenishMode == 'fixed': return replenishFixed<br>
+return schedPr × replenishPct / 100
+</div>
+<p>Cash paid here goes back into <code>poolBalance</code> for the next period. Quality-adjusted via <code>eligibilityFactor</code> (§7).</p>
+
+<h3>cash_trap</h3>
+<p>Activates when <code>OC ratio &lt; OC trigger</code>. Once active, stays active until cured. Routing depends on behaviour — see §5.</p>
+
+<h3>eis_strip</h3>
+<div class="formula">
+if !eisEnabled: return 0<br>
+gross = poolBalance × eisRate / 100 / 12<br>
+return max(0, gross - periodLosses)
+</div>
+<p>The strip absorbs a thin layer of losses before flowing. Routing depends on <code>eisTreatment</code> — see §8.</p>
+
+<h3>residual</h3>
+<div class="formula">return runningCash  // everything left at this point → originator</div>
+
+<!-- ─── 4. RESERVE ACCOUNT ─── -->
+<h2 id="reserve">4. Reserve account semantics</h2>
+<p>There is <strong>one physical reserve account</strong> in the engine (<code>reserveM</code>). Two configured bounds, three filling steps:</p>
+
+<div class="reserve">
+  <div class="reserve__col">
+    <div class="reserve__line" style="top: 8%">Cap (reserveCapPct × poolInitial)</div>
+    <div class="reserve__line" style="top: 78%">Floor (reserveFloor × poolInitial)</div>
+  </div>
+  <div class="reserve__label-list">
+    <div>← <b>cash_trap</b> (Trap mode) fills toward cap</div>
+    <div>← <b>eis_strip</b> (Trap treatment) fills toward cap</div>
+    <div style="border-top: 1px dashed var(--ink-300); padding-top: 8px">← <b>reserve_topup</b> keeps reserve ≥ floor by diverting collections</div>
+  </div>
+</div>
+
+<p>Releases from the account happen implicitly:</p>
+<ul>
+  <li>Reserve balance &gt; cap → excess flows to originator (Trap mode) or to senior pay-down (Both mode)</li>
+  <li>Deal end → residual reserve becomes part of final originator cashflow</li>
+</ul>
+
+<div class="callout callout--example">
+  <div class="label">Worked example</div>
+  <p>Pool 2,420 M, reserve floor 1%, reserve cap 5%.</p>
+  <ul>
+    <li>Floor target = <code>2,420 × 1% = 24.2 M</code></li>
+    <li>Cap = <code>2,420 × 5% = 121 M</code></li>
+  </ul>
+  <p>At deal close, reserve sits at 0. The <code>reserve_topup</code> step fills it to ~24 M over the first few months. The <code>eis_strip</code> step (Trap mode, EIS rate 2%) adds ~3.8 M/period until the reserve hits 121 M cap. After that, EIS strip cash flows to originator.</p>
+</div>
+
+<!-- ─── 5. CASH TRAP ─── -->
+<h2 id="cash-trap">5. Cash trap mechanic</h2>
+<p>Activates when <code>OC ratio &lt; OC trigger</code>. Once active, stays active until cured.</p>
+
+<h3>Three behaviours</h3>
+
+<table>
+  <thead><tr><th>Behaviour</th><th>What it does</th><th>Effect on senior</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>Trap to reserve until cured</strong> (default)</td>
+      <td>Diverts cash to reserve up to cap. Excess over cap flows to residual.</td>
+      <td>Senior tenor unchanged. Future-proof via cushion.</td>
+    </tr>
+    <tr>
+      <td><strong>Accelerate senior amortisation</strong></td>
+      <td>Diverts all available cash to senior principal pay-down.</td>
+      <td>Senior notional drops faster. WAL shortens by 3–6 months under stress.</td>
+    </tr>
+    <tr>
+      <td><strong>Both</strong></td>
+      <td>First fills reserve to cap; then accelerates senior with remainder.</td>
+      <td>Builds liquidity buffer AND deleverages senior.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Cure logic — closed-loop state machine</h3>
+
+<div class="ascii-flow">                      ┌────────────────────────┐
+                      │                        │
+                      │   trap NOT active      │
+                      │  (cureStreak = 0)      │
+                      │                        │
+                      └────────┬───────────────┘
+                               │
+                               │ OC &lt; ocTrigger
+                               ▼
+                      ┌────────────────────────┐
+                      │                        │
+                      │   trap ACTIVE          │
+                      │  cureStreak resets     │◄──┐ OC &lt; cureOcRatio
+                      │                        │   │ (reset streak)
+                      └────────┬───────────────┘   │
+                               │                   │
+                               │ OC ≥ cureOcRatio  │
+                               ▼                   │
+                      ┌────────────────────────┐   │
+                      │ cureStreak += 1        │───┘
+                      │ if streak ≥            │
+                      │   curePeriods:         │
+                      │     trap RELEASES      │
+                      └────────────────────────┘
+</div>
+
+<div class="callout callout--example">
+  <div class="label">Worked example</div>
+  <p>OC trigger 1.10, Cure OC ratio 1.20, Cure periods 2.</p>
+  <ul>
+    <li>Month 14: OC drops to 1.08 → <strong>trap activates</strong>. Cash diverted per behaviour.</li>
+    <li>Month 15: OC = 1.15 → not yet ≥ 1.20, trap stays active, cureStreak = 0.</li>
+    <li>Month 16: OC = 1.22 → ≥ 1.20, cureStreak = 1.</li>
+    <li>Month 17: OC = 1.25 → ≥ 1.20, cureStreak = 2 → <strong>trap releases</strong>. Cash flows normally again.</li>
+  </ul>
+</div>
+
+<h3>Cumulative loss kill-switch (separate)</h3>
+<p>Forces amortising mode once <code>cumLosses / poolInitial ≥ cumLossTriggerPct</code>. One-way switch — replenishment stops, deal winds down.</p>
+
+<!-- ─── 6. JUNIOR FORM ─── -->
+<h2 id="junior">6. Junior form mechanics</h2>
+<p>Cash FD and First-Loss Guarantee are always-retained by definition (originator is the funder/guarantor). Sub Note can be sold to an external investor or retained.</p>
+
+<div class="three-up">
+  <div class="card sub">
+    <h4>Subordinated Note</h4>
+    <p>Junior is a real note. Counts toward <code>initialNotes</code> for expenses. Junior coupon flows out via the waterfall. Losses write down the junior note balance.</p>
+    <div class="key">Month 0</div>
+    <div class="val">If retained: −junior notional from originator cash advance</div>
+    <div class="key">Each period</div>
+    <div class="val">Junior interest + principal paid via waterfall (if retained → originator)</div>
+    <div class="key">Deal end</div>
+    <div class="val">No special release</div>
+  </div>
+  <div class="card fd">
+    <h4>Cash FD</h4>
+    <p>Originator posts a fixed deposit at month 0. FD account drains as losses occur. No coupon. Residual FD released at maturity.</p>
+    <div class="key">Month 0</div>
+    <div class="val">−junior notional (real cash outflow, FD posted)</div>
+    <div class="key">Each period</div>
+    <div class="val">No coupon. FD drains by losses absorbed.</div>
+    <div class="key">Deal end</div>
+    <div class="val">+ remaining FD balance to originator</div>
+  </div>
+  <div class="card flg">
+    <h4>First-Loss Guarantee</h4>
+    <p>No upfront cash. Originator is called for cash injections as losses materialise (negative cashflows). No release at maturity.</p>
+    <div class="key">Month 0</div>
+    <div class="val">No outflow (contingent obligation only)</div>
+    <div class="key">Each period</div>
+    <div class="val">Each loss drain triggers a <strong>negative</strong> originator cashflow (FLG call)</div>
+    <div class="key">Deal end</div>
+    <div class="val">No release for unused capacity</div>
+  </div>
+</div>
+
+<div class="callout callout--example">
+  <div class="label">Originator cash position — same deal, three forms</div>
+  <p>Junior notional KES 121 M @ 22% p.a.</p>
+  <table>
+    <thead><tr><th>Form</th><th>Month 0</th><th>Mid-deal (per period)</th><th>Deal end</th></tr></thead>
+    <tbody>
+      <tr><td>Sub Note sold</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+      <tr><td>Sub Note retained</td><td class="num">−121 M</td><td class="num">+2.2 M coupon + ~5 M principal</td><td class="num">+ remaining junior balance</td></tr>
+      <tr><td>Cash FD</td><td class="num">−121 M</td><td class="num">0</td><td class="num">+ residual FD (e.g. 95 M after 26 M losses absorbed)</td></tr>
+      <tr><td>FLG</td><td class="num">0</td><td class="num">−FLG calls when losses occur</td><td class="num">0</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ─── 7. ELIGIBILITY ─── -->
+<h2 id="eligibility">7. Eligibility-driven replenishment quality</h2>
+<p>During the revolving window, replenishment cash buys "new" loans. Their quality is controlled by the eligibility rule set the analyst configures.</p>
+
+<div class="formula">
+count = active conditions in the eligibility rule tree<br>
+factor = 1.0 − min(0.30, count × 0.03)
+</div>
+
+<table>
+  <thead><tr><th>Active conditions</th><th>Factor</th><th>Effect on replenishment ECL</th></tr></thead>
+  <tbody>
+    <tr><td>0</td><td class="num">1.00</td><td>Same quality as original pool</td></tr>
+    <tr><td>3</td><td class="num">0.91</td><td>~9% lower ECL on replenishment</td></tr>
+    <tr><td>5</td><td class="num">0.85</td><td>~15% lower ECL</td></tr>
+    <tr><td>8+</td><td class="num">0.76 (cap)</td><td>~24% lower ECL (capped at 30% reduction)</td></tr>
+  </tbody>
+</table>
+
+<p>Engine maintains <code>effectiveEclRate</code> which evolves each period:</p>
+
+<div class="formula">
+remainingAfter = poolBalance − schedPr − prepay − losses<br>
+poolBalance    = remainingAfter + replenish<br>
+if replenish &gt; 0 &amp;&amp; poolBalance &gt; 0:<br>
+&nbsp;&nbsp;newReplEcl = pool.eclRate × eligibilityFactor<br>
+&nbsp;&nbsp;effectiveEclRate = (remainingAfter × effectiveEclRate + replenish × newReplEcl) / poolBalance
+</div>
+
+<p>Subsequent periods compute losses from <code>effectiveEclRate</code> rather than the static <code>pool.eclRate</code>. So tightening rules in the UI visibly reduces losses during the revolving window — better senior coverage, higher originator IRR.</p>
+
+<!-- ─── 8. EIS ─── -->
+<h2 id="eis">8. EIS strip mechanics</h2>
+
+<div class="callout callout--note">
+  <div class="label">Important concept</div>
+  <p>The natural excess spread (Pool WAC − weighted investor coupon − expenses) is <strong>already</strong> captured by the originator via the residual line at the bottom of the waterfall. Enabling EIS does <strong>not create new economics</strong> — it changes the timing and mechanism:</p>
+  <ul style="margin: 8px 0 0;">
+    <li><strong>EIS disabled:</strong> all excess flows out lumpy via residual</li>
+    <li><strong>EIS enabled + Trap:</strong> defined-rate strip goes to reserve (builds protection)</li>
+    <li><strong>EIS enabled + Release:</strong> defined-rate strip flows to originator periodically</li>
+  </ul>
+</div>
+
+<h3>Formula</h3>
+<div class="formula">
+gross = poolBalance × eisRate / 100 / 12<br>
+strip = max(0, gross − periodLosses)
+</div>
+
+<h3>Routing per treatment</h3>
+<table>
+  <thead><tr><th>Treatment</th><th>Effect</th><th>Use case</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Trap into reserve account</td>
+      <td>Strip adds to reserve up to cap; excess over cap then to residual</td>
+      <td>Build credit enhancement — rating-agency-friendly</td>
+    </tr>
+    <tr>
+      <td>Release to originator periodically</td>
+      <td>Strip flows directly to originator each period</td>
+      <td>Predictable monthly income for originator's treasury</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout callout--example">
+  <div class="label">Worked example — EIS at 3%, Release mode</div>
+  <p>Pool 2,300 M, EIS rate 3%, losses 9.2 M in this period.</p>
+  <ul>
+    <li><code>gross = 2,300 × 0.03 / 12 = 5.75 M</code></li>
+    <li><code>strip = max(0, 5.75 − 9.2) = 0</code> (losses absorbed the strip this period)</li>
+  </ul>
+  <p>If losses were 2 M instead: <code>strip = max(0, 5.75 − 2.0) = 3.75 M</code> → flows to originator immediately.</p>
+</div>
+
+<!-- ─── 9. PRIORITY CONSTRAINTS ─── -->
+<h2 id="priority">9. Waterfall priority order — structural constraints</h2>
+<p>The drag-drop priority list is constrained to real-world deal seniority. Illegal moves are blocked at the drop handler with an inline error banner.</p>
+
+<table>
+  <thead><tr><th>Rule enforced</th></tr></thead>
+  <tbody>
+    <tr><td><code>expenses</code> before every payment step</td></tr>
+    <tr><td><code>sr_interest</code> before <code>mz_interest</code> before <code>jr_principal</code></td></tr>
+    <tr><td><code>sr_principal</code> before <code>mz_principal</code> before <code>jr_principal</code></td></tr>
+    <tr><td>Interest before principal within the same tranche</td></tr>
+    <tr><td><code>cash_trap</code> before <code>eis_strip</code> before <code>residual</code></td></tr>
+    <tr><td><code>reserve_topup</code> and <code>replenishment</code> before <code>residual</code></td></tr>
+    <tr><td><code>residual</code> is the very last line</td></tr>
+  </tbody>
+</table>
+
+<p>Toggle-off (disabling a step) is always allowed. Reorders that don't violate any pair (e.g. <code>reserve_topup</code> ↔ <code>replenishment</code>) succeed normally.</p>
+
+<!-- ─── 10. TERM LOAN ─── -->
+<h2 id="term-loan">10. Term Loan engine</h2>
+<p>Term Loan deals run a simpler engine — no SPV, no tranches, no waterfall. Just one loan against the pool as collateral.</p>
+
+<h3>Charge type</h3>
+<table>
+  <thead><tr><th>Type</th><th>Pool behaviour</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Fixed</strong></td><td>Pool locked at deal close. No replenishment. Only natural amortisation + losses + prepayments evolve poolBalance.</td></tr>
+    <tr><td><strong>Floating</strong></td><td>Pool refreshes against eligibility rules. Tighter rules → lower-ECL replenishment → better ACR coverage. effectiveEclRate drifts period-by-period (same mechanic as §7).</td></tr>
+  </tbody>
+</table>
+
+<h3>ACR breach actions</h3>
+<p>ACR = pool / loan outstanding. If ACR falls below floor, the configured breach action fires:</p>
+<table>
+  <thead><tr><th>Action</th><th>Effect</th></tr></thead>
+  <tbody>
+    <tr><td>Cash sweep</td><td>Diverts pool collections to early loan paydown until ACR cured</td></tr>
+    <tr><td>Borrower top-up cash/receivables</td><td>Synthetic top-up restores pool balance to ACR floor</td></tr>
+    <tr><td>Default trigger</td><td>After <code>curePeriodDays/30</code> consecutive breach periods, engine stops; lender recovers pool collateral</td></tr>
+  </tbody>
+</table>
+
+<div class="callout callout--example">
+  <div class="label">Worked example — Default trigger</div>
+  <p>ACR floor 1.20×, cure period 60 days (= 2 months).</p>
+  <ul>
+    <li>Month 14: ACR drops to 1.15 → breach 1, consecutiveBreaches = 1</li>
+    <li>Month 15: ACR = 1.10 → breach 2, consecutiveBreaches = 2 ≥ 2 → <strong>default triggered</strong></li>
+    <li>Month 15: engine stops. Lender recovers <code>min(loanOutstanding, poolBalance)</code> as final cashflow.</li>
+  </ul>
+</div>
+
+<!-- ─── 11. ANALYTICS ─── -->
+<h2 id="analytics">11. Break-even analysis &amp; NPV</h2>
+
+<h3>Break-even per tranche</h3>
+<p>Binary search on <code>lossMult</code> until the tranche's IRR hits zero.</p>
+<div class="formula">
+lo = 1.0, hi = 10.0<br>
+for i in 0..19:<br>
+&nbsp;&nbsp;mid = (lo + hi) / 2<br>
+&nbsp;&nbsp;result = runEngine({ ...baseCfg, lossMult: mid })<br>
+&nbsp;&nbsp;if result.tranche.irr ≤ 0: hi = mid<br>
+&nbsp;&nbsp;else: lo = mid<br>
+&nbsp;&nbsp;if hi - lo &lt; 0.05: break<br>
+return (lo + hi) / 2
+</div>
+<p>Output reads as <em>"Senior breaks at 3.2× base ECL"</em>. Uses the full engine config (not simplified defaults) — break-even reflects the analyst's actual structure including expenses, priority order, cash trap, revolving and eligibility settings.</p>
+
+<h3>NPV</h3>
+<div class="formula">
+computeNPV(cashflows, annualRate):<br>
+&nbsp;&nbsp;monthlyRate = annualRate / 100 / 12<br>
+&nbsp;&nbsp;return Σ (cf.amount / (1 + monthlyRate)<sup>cf.month</sup>)
+</div>
+<p>Cashflow stream's month-0 entry already nets pool transferred vs note proceeds vs Cash FD posted, so no upfront add-back. Positive NPV at the originator's cost of funds = deal creates value above their funding hurdle.</p>
+
+<!-- ─── 12. SCENARIOS ─── -->
+<h2 id="scenarios">12. Scenario overlays</h2>
+<p>Applied as modifiers to the base engine config.</p>
+
+<table>
+  <thead><tr><th>Overlay</th><th>Effect</th></tr></thead>
+  <tbody>
+    <tr><td><code>lossMult</code></td><td>Multiplies monthly ECL. 1.5× = 50% more losses.</td></tr>
+    <tr><td><code>cprPct</code></td><td>Annual CPR → monthly = <code>1 − (1 − CPR/100)<sup>1/12</sup></code> → applied to pool each period</td></tr>
+    <tr><td><code>haircutBps</code></td><td>Reduces pool WAC by this many bps. Positive = stress (yield cut).</td></tr>
+    <tr><td><code>timing</code> Uniform/Front/Back</td><td>Multiplies monthly losses by 1.6× before pivot vs 0.4× after (Front), or inverse (Back), or 1.0× (Uniform)</td></tr>
+    <tr><td><code>timingPivotMonth</code></td><td>Where the Front/Back profile flips. Default 12.</td></tr>
+    <tr><td><code>shockMonth</code> + <code>shockPct</code></td><td>One-off injection of <code>poolBalance × shockPct/100</code> losses at the specified month</td></tr>
+  </tbody>
+</table>
+
+<h3>Preset scenarios</h3>
+<table>
+  <thead><tr><th>Scenario</th><th>lossMult</th><th>cprPct</th><th>haircutBps</th><th>timing</th><th>shock</th></tr></thead>
+  <tbody>
+    <tr><td>Base</td><td>1.0×</td><td>0%</td><td>0</td><td>Uniform</td><td>—</td></tr>
+    <tr><td>Mild stress</td><td>1.5×</td><td>5%</td><td>50</td><td>Front (pivot 12)</td><td>—</td></tr>
+    <tr><td>Severe stress</td><td>2.5×</td><td>10%</td><td>150</td><td>Front (pivot 12)</td><td>Month 6, 20%</td></tr>
+  </tbody>
+</table>
+
+<!-- ─── 13. VIABILITY ─── -->
+<h2 id="viability">13. Viability verdict</h2>
+<p>Six binary tests run per scenario:</p>
+<table>
+  <thead><tr><th>Test</th><th>Pass criterion</th></tr></thead>
+  <tbody>
+    <tr><td>Senior interest never short</td><td><code>cumIntShortM &lt; 0.01</code></td></tr>
+    <tr><td>Senior principal repaid by maturity</td><td><code>finalM &lt; 0.5</code></td></tr>
+    <tr><td>Senior break-even ≥ 2× base ECL</td><td><code>breakEven.Senior.mult ≥ 2.0</code></td></tr>
+    <tr><td>Senior realised yield ≥ target</td><td><code>senior.irr ≥ senior.couponPa − 0.001</code></td></tr>
+    <tr><td>Originator residual positive</td><td><code>cumOriginatorM &gt; 0</code></td></tr>
+    <tr><td>Cash trap events ≤ 6</td><td><code>trapEvents ≤ 6</code></td></tr>
+  </tbody>
+</table>
+
+<p>Verdict:</p>
+<ul>
+  <li>All 6 pass → <strong>✅ Viable</strong></li>
+  <li>Any non-senior test fails (5, 6) → <strong>⚠ Marginal</strong></li>
+  <li>Any senior test fails (1–4) → <strong>❌ Not viable</strong></li>
+</ul>
+
+<p>The <em>Lock structure for Deal Note</em> button is enabled only when Base scenario = Viable.</p>
+
+<!-- ─── 14. ORIGINATOR ─── -->
+<h2 id="originator">14. Originator economics summary</h2>
+
+<div class="formula">
+Total originator cashflow stream =<br>
+&nbsp;&nbsp;month 0: externalNotesM − poolOutstandingM − fdPostedM<br>
+&nbsp;&nbsp;each period: residual_paid<br>
+&nbsp;&nbsp;each period: eis_strip in Release mode<br>
+&nbsp;&nbsp;each period: retained tranches' coupon + principal<br>
+&nbsp;&nbsp;each period: −flgAbsorbed (when FLG drained)<br>
+&nbsp;&nbsp;deal end:    juniorFD remaining (Cash FD residual release)<br>
+&nbsp;&nbsp;each period: servicer fees (cumServicerM / monthsCount uniformly distributed)
+</div>
+
+<p>Originator IRR = <code>computeIRR(originatorCashflows)</code>.<br>Originator NPV = <code>computeNPV(originatorCashflows, costOfFundsPa)</code>.</p>
+
+<!-- ─── 15. REFERENCES ─── -->
+<h2 id="refs">15. Implementation references</h2>
+<table>
+  <thead><tr><th>Concept</th><th>Code location</th></tr></thead>
+  <tbody>
+    <tr><td>Per-period loop</td><td><code>src/structuring.jsx → runWaterfallEngine</code></td></tr>
+    <tr><td>Step formulas</td><td>Inside the <code>due(id)</code> switch in the engine</td></tr>
+    <tr><td>Junior form state</td><td><code>juniorFD</code>, <code>flgBuffer</code>, <code>flgCalledM</code>, <code>cumLossKillSwitchHit</code></td></tr>
+    <tr><td>Cure logic</td><td><code>trapActive</code>, <code>cureStreak</code>, <code>cureOcRatio</code>, <code>curePeriods</code></td></tr>
+    <tr><td>Eligibility</td><td><code>computeEligibilityFactor()</code>, <code>effectiveEclRate</code></td></tr>
+    <tr><td>Term Loan engine</td><td><code>src/structuring.jsx → runTermLoanEngine</code></td></tr>
+    <tr><td>Break-even</td><td><code>src/structuring.jsx → runBreakeven</code></td></tr>
+    <tr><td>NPV / IRR</td><td><code>computeNPV</code>, <code>computeIRR</code> helpers</td></tr>
+    <tr><td>Flowchart visualisation</td><td><code>src/structuring.jsx → WaterfallFlowchart</code> component</td></tr>
+  </tbody>
+</table>
+
+<!-- ─── 16. SIMPLIFICATIONS ─── -->
+<h2 id="simplifications">16. Open simplifications</h2>
+<p>The prototype runs but the engine takes shortcuts in a few places. Production should address them:</p>
+
+<div class="callout callout--warn">
+  <div class="label">Known simplifications</div>
+  <ul style="margin: 4px 0">
+    <li><strong>Pool collections are pool-level, not loan-level.</strong> Engine uses <code>poolBalance / monthsLeft</code> for amortising and <code>poolBalance × 0.04</code> for revolving. Real implementation should consume <code>loan_master</code> / <code>loan_performance</code> for true loan-level schedules.</li>
+    <li><strong>ECL is uniform across periods</strong> (with overlay-able Front/Back timing). Loan-level vintage-driven loss curves not yet plumbed in — Vintage Curves output (M2-A5) should feed this.</li>
+    <li><strong>Servicer cashflows uniformly distributed</strong> to originator across deal life — not period-accurate. Acceptable for IRR; not for true cashflow schedule.</li>
+    <li><strong>Day count uses 365/360 factor</strong> in a monthly model. Real Act/360 vs 30/360 distinctions matter only sub-monthly.</li>
+    <li><strong>Replenished loans inherit pool's WA characteristics</strong>, adjusted by eligibility factor. Real model should generate replenished loans from filter results in a population sense.</li>
+  </ul>
+</div>
+
+<!-- ─── footer ─── -->
+<footer>
+  <p>Companion docs: <code>Structuring_Engine_Gaps_Plan.md</code> (six-chunk closure history) and <code>CLAUDE.md → Structuring</code> (conventions index).</p>
+  <p>Last updated 2026 — for the latest, the engine source is always authoritative.</p>
+</footer>
+
+</main>
+</div>
+
+<script>
+  // Highlight the active section in the TOC as the user scrolls
+  const tocLinks = document.querySelectorAll('aside nav a');
+  const sectionIds = Array.from(tocLinks).map(a => a.getAttribute('href').slice(1));
+  const sections = sectionIds.map(id => document.getElementById(id)).filter(Boolean);
+
+  function onScroll() {
+    const y = window.scrollY + 80;
+    let active = sections[0];
+    for (const s of sections) {
+      if (s.offsetTop <= y) active = s;
+    }
+    tocLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + (active?.id || '')));
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+</script>
+
+</body>
+</html>
