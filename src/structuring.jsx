@@ -1733,6 +1733,8 @@ function StructureScreen(props) {
             replenishMode={revolving.replenishmentMode}
             replenishPct={revolving.replenishmentPct}
             replenishFixed={revolving.replenishmentFixed}
+            pool={partC.pool}
+            reserveFloor={reserveFloor}
           />
         </div>
       </details>
@@ -1852,6 +1854,13 @@ const WaterfallFlowchart = ({
     return true;
   });
 
+  const poolEcl = pool?.eclRate?.toFixed(2);
+  const poolWac = pool?.wacAnnual?.toFixed(2);
+  const modeBadges = isRevolving
+    ? [{ text: `Revolving · months ${revolvingStart}–${revolvingEnd}`, tone: 'good' },
+       { text: `Then amortising from month ${revolvingEnd + 1}`, tone: 'info' }]
+    : [{ text: 'Static — pool fixed at deal close. No replenishment.', tone: 'info' }];
+
   return (
     <div className="flow">
       {/* Step 0: Collections */}
@@ -1861,27 +1870,33 @@ const WaterfallFlowchart = ({
         label="Pool collections this period"
         formula="schedInt + schedPr + prepay − losses"
         badges={[
-          { text: `Pool ECL × loss multiplier`, tone: 'info' },
-          ...(isRevolving ? [{ text: `Revolving (m ${revolvingStart}–${revolvingEnd})`, tone: 'good' }] : [{ text: 'Static / amortising', tone: 'info' }]),
+          ...(poolEcl ? [{ text: `Pool ECL: ${poolEcl}% p.a.`, tone: 'info' }] : []),
+          ...(poolWac ? [{ text: `Pool WAC: ${poolWac}% p.a.`, tone: 'info' }] : []),
+          ...modeBadges,
         ]}
       />
 
-      {/* Cumulative loss kill switch (always evaluated) */}
-      <FlowArrow />
-      <FlowDiamond question={`Is cum. losses ÷ initial pool ≥ ${cashTrap?.cumLossTriggerPct ?? 8}%?`}>
-        <div className="flow-diamond__branches">
-          <div className="flow-diamond__branch">
-            <span className="flow-diamond__yn flow-diamond__yn--bad">YES</span>
-            <span>→ Force amortising mode. Stop replenishment. All cash to senior.</span>
-          </div>
-          <div className="flow-diamond__branch">
-            <span className="flow-diamond__yn flow-diamond__yn--good">NO</span>
-            <span>→ Continue with the priority list below.</span>
-          </div>
-        </div>
-      </FlowDiamond>
+      {/* Cumulative loss kill-switch — only meaningful for revolving deals.
+          For static there's nothing to switch to (already amortising). */}
+      {isRevolving && (
+        <>
+          <FlowArrow />
+          <FlowDiamond question={`Is cum. losses ÷ initial pool ≥ ${cashTrap?.cumLossTriggerPct ?? 8}%?  (from Cum loss trigger)`}>
+            <div className="flow-diamond__branches">
+              <div className="flow-diamond__branch">
+                <span className="flow-diamond__yn flow-diamond__yn--bad">YES</span>
+                <span>→ Force amortising mode for the rest of the deal. Stop replenishment. Pool runs off naturally.</span>
+              </div>
+              <div className="flow-diamond__branch">
+                <span className="flow-diamond__yn flow-diamond__yn--good">NO</span>
+                <span>→ Continue revolving with the priority list below.</span>
+              </div>
+            </div>
+          </FlowDiamond>
+        </>
+      )}
 
-      <FlowArrow label={isRevolving ? 'Revolving priority' : 'Amortising priority'} />
+      <FlowArrow label={isRevolving ? 'Active priority (revolving)' : 'Priority order'} />
 
       {/* Priority list — each enabled step renders as a numbered box */}
       {visibleSteps.map((step, i) => {
@@ -1896,23 +1911,23 @@ const WaterfallFlowchart = ({
           return (
             <React.Fragment key={step.id}>
               <FlowArrow />
-              <FlowBox tone={tone} num={num} label={STEP_LABELS[step.id]} formula={formulas[step.id]}>
+              <FlowBox tone={tone} num={num} label={STEP_LABELS[step.id]} formula={`IF OC < ${Number(ocTrigger).toFixed(2)}× (from OC trigger) → ${cashTrap?.behaviour}`}>
                 <div className="flow-sub">
-                  <div className="flow-sub__title">If trap activates ({cashTrap?.behaviour}):</div>
+                  <div className="flow-sub__title">If trap activates — behaviour: {cashTrap?.behaviour}</div>
                   {cashTrap?.behaviour === 'Trap to reserve until cured' && (
-                    <div className="flow-sub__row">→ Divert cash to reserve up to <b>{cashTrap?.reserveCapPct ?? 5}%</b> of pool cap</div>
+                    <div className="flow-sub__row">→ Divert cash to reserve up to <b>{cashTrap?.reserveCapPct ?? 5}%</b> of pool (from Reserve cap)</div>
                   )}
                   {cashTrap?.behaviour === 'Accelerate senior amortisation' && (
-                    <div className="flow-sub__row">→ Divert all available cash to senior principal pay-down</div>
+                    <div className="flow-sub__row">→ Divert all available cash to senior principal pay-down (senior WAL shortens)</div>
                   )}
                   {cashTrap?.behaviour === 'Both' && (
                     <>
-                      <div className="flow-sub__row">→ First: fill reserve to <b>{cashTrap?.reserveCapPct ?? 5}%</b> cap</div>
+                      <div className="flow-sub__row">→ First: fill reserve to <b>{cashTrap?.reserveCapPct ?? 5}%</b> cap (from Reserve cap)</div>
                       <div className="flow-sub__row">→ Then: accelerate senior principal with remainder</div>
                     </>
                   )}
                   <div className="flow-sub__row flow-sub__row--cure">
-                    Cure: trap releases when OC ≥ <b>{(cashTrap?.cureOcRatio ?? 1.20).toFixed(2)}×</b> for <b>{cashTrap?.curePeriods ?? 2}</b> consecutive periods
+                    Cure: trap releases when OC ≥ <b>{(cashTrap?.cureOcRatio ?? 1.20).toFixed(2)}×</b> (from Cure OC ratio) for <b>{cashTrap?.curePeriods ?? 2}</b> consecutive periods
                   </div>
                 </div>
               </FlowBox>
@@ -1932,11 +1947,15 @@ const WaterfallFlowchart = ({
         }
 
         if (step.id === 'jr_principal') {
+          const jrTr = tranches.find(t => t.type === 'Junior');
           return (
             <React.Fragment key={step.id}>
               <FlowArrow />
               <FlowBox tone={tone} num={num} label={STEP_LABELS[step.id]} formula={formulas[step.id]}
-                badges={[{ text: `Junior form: ${juniorForm}`, tone: 'info' }]}
+                badges={[
+                  { text: `Junior form: ${juniorForm}`, tone: 'info' },
+                  ...(jrTr ? [{ text: `${jrTr.sizePct}% × ${pool?.outstandingM ? `KES ${(pool.outstandingM * jrTr.sizePct / 100).toFixed(0)}M` : 'pool'} @ ${jrTr.couponPa}% p.a.`, tone: 'info' }] : []),
+                ]}
               />
             </React.Fragment>
           );
