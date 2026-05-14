@@ -655,12 +655,16 @@ function runTermLoanEngine(cfg) {
 
 // ============ Capital Stack stacked-bar ============
 // Horizontal bar showing tranche shares + OC% as a quick read of the structure.
+// Institutional palette — Senior (navy) calm and recedes; Mezzanine (amber)
+// neutral middle; Junior (orange) warning without screaming "error"; OC
+// (muted emerald) signals protection. Designed to avoid the stoplight effect
+// when Junior sits next to OC.
 const TRANCHE_TONES = {
-  Senior:    { bg: 'var(--ink-800, #1f2937)',     fg: '#fff' },
-  Mezzanine: { bg: 'var(--amber-500, #f59e0b)',   fg: '#fff' },
-  Junior:    { bg: 'var(--rose-500, #ef4444)',    fg: '#fff' },
-  Custom:    { bg: 'var(--ink-500, #6b7280)',     fg: '#fff' },
-  OC:        { bg: 'var(--emerald-600, #059669)', fg: '#fff' },
+  Senior:    { bg: 'oklch(0.32 0.08 250)',  fg: '#fff' },   // deep navy
+  Mezzanine: { bg: 'oklch(0.68 0.14 70)',   fg: '#fff' },   // warm amber
+  Junior:    { bg: 'oklch(0.62 0.16 40)',   fg: '#fff' },   // burnt orange
+  Custom:    { bg: 'oklch(0.55 0.04 240)',  fg: '#fff' },   // slate
+  OC:        { bg: 'oklch(0.62 0.12 155)',  fg: '#fff' },   // muted emerald
 };
 const CapitalStack = ({ tranches, ocPct, poolM, currency }) => {
   const segs = [
@@ -1236,16 +1240,14 @@ function StructureScreen(props) {
     waterfall: React.useRef(null),
     conventions: React.useRef(null),
     expenses: React.useRef(null),
-    cash_trap: React.useRef(null),
   };
   const SECTIONS = [
     { id: 'tranches', label: 'Tranches' },
-    { id: 'oc_eis', label: 'OC & EIS' },
+    { id: 'oc_eis', label: 'OC & cash trap' },
     { id: 'pool_mode', label: 'Pool mode' },
     { id: 'waterfall', label: 'Waterfall' },
     { id: 'conventions', label: 'Conventions' },
     { id: 'expenses', label: 'Expenses' },
-    { id: 'cash_trap', label: 'Cash trap' },
   ];
   const scrollTo = (id) => {
     setActiveSection(id);
@@ -1285,7 +1287,7 @@ function StructureScreen(props) {
               <th>Coupon (% p.a.)</th>
               <th>Tenor (m)</th>
               <th>Repayment</th>
-              <th>Retained</th>
+              <th className="tt-col-retained">Retained / form</th>
               <th></th>
             </tr>
           </thead>
@@ -1308,7 +1310,7 @@ function StructureScreen(props) {
                     <option>Amortising</option><option>Bullet</option>
                   </select>
                 </td>
-                <td>
+                <td className="tt-col-retained">
                   {t.type === 'Junior' ? (
                     (() => {
                       // 4-state selector that captures both junior form AND retention.
@@ -1325,7 +1327,7 @@ function StructureScreen(props) {
                       };
                       return (
                         <select
-                          className="tt-select"
+                          className="tt-select tt-select--wide"
                           value={value}
                           disabled={ro}
                           onChange={e => onChange(e.target.value)}
@@ -1350,10 +1352,13 @@ function StructureScreen(props) {
         <button className="tt-add-row" disabled={ro || tranches.length >= 5} onClick={addT}>+ Add tranche {tranches.length >= 5 && '(max 5)'}</button>
       </div>
 
-      {/* ── OC & EIS ── */}
+      {/* ── OC parameters + Cash trap (co-located: OC trigger defines when cash trap fires) ── */}
       <div ref={sRefs.oc_eis} className="struct-section">
-        <div className="struct-section__title">Over-Collateralisation parameters</div>
-        <div className="form-grid form-grid--4">
+        <div className="struct-section__title">Over-Collateralisation &amp; cash trap</div>
+        <div className="struct-section__sub" style={{ marginBottom: 14 }}>
+          OC sizes the pool's protection cushion. When the actual OC ratio falls below the trigger, the cash-trap mechanism kicks in to defend senior investors.
+        </div>
+        <div className="form-grid form-grid--3">
           <div className="field">
             <label>OC %<InfoTip>Over-collateralisation. The portion of the pool value NOT issued as notes — pure cushion against losses. Pool 100 with 10% OC = 90 issued as notes, 10 as protection. Higher OC = more protection but lower advance rate to originator.</InfoTip></label>
             <div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.5" value={ocPct} disabled={ro} onChange={e => setOcPct(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div>
@@ -1366,9 +1371,10 @@ function StructureScreen(props) {
             <label>OC trigger<InfoTip>The minimum OC ratio (pool balance ÷ senior+mezz notes). If actual OC falls below this number, the cash trap mechanism activates — residual cashflows that would have gone to the originator are intercepted to protect senior investors. Typical: 1.05× to 1.20×.</InfoTip></label>
             <input className="tt-input tt-input--num" type="number" step="0.05" value={ocTrigger} disabled={ro} onChange={e => setOcTrigger(parseFloat(e.target.value) || 0)} />
           </div>
-          {/* Junior note form is now set inline on the junior tranche row's
-              Retention cell (see tranche table above). Removing the duplicate
-              control here avoids drift between the two. */}
+          <div className="field"><label>Cash trap behaviour<InfoTip><strong>Trap to reserve until cured:</strong> divert trapped cash to reserve (builds cushion).<br/><strong>Accelerate senior amortisation:</strong> pay down senior principal early instead — senior WAL shortens.<br/><strong>Both:</strong> fill reserve to cap first, then accelerate senior with the remainder.</InfoTip></label><select className="tt-select" value={cashTrap.behaviour} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, behaviour: e.target.value })}><option>Trap to reserve until cured</option><option>Accelerate senior amortisation</option><option>Both</option></select></div>
+          <div className="field"><label>Reserve cap (% of pool)<InfoTip>Maximum reserve balance. Once reserve reaches this cap, excess trapped cash flows to originator (in Trap mode) or to senior pay-down (in Both mode).</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.reserveCapPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, reserveCapPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
+          <div className="field"><label>Cumulative loss trigger<InfoTip>Kill-switch threshold. Once cumulative pool losses ÷ initial pool ≥ this %, the deal forcibly switches to amortising mode regardless of revolving window. Stops replenishment; all collections accelerate senior. Protects investors when the pool deteriorates faster than expected.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.cumLossTriggerPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cumLossTriggerPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
+          <div className="field" style={{ gridColumn: 'span 3' }}><label>Cure condition<InfoTip>Free-text description of when the cash trap "cures" (e.g. OC ratio &gt; 1.20× for 2 consecutive periods). Cosmetic/documentation only — engine uses the trigger above.</InfoTip></label><textarea className="tt-input" rows={2} value={cashTrap.cureCondition} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cureCondition: e.target.value })} /></div>
         </div>
       </div>
 
@@ -1524,18 +1530,6 @@ function StructureScreen(props) {
             </li>
           ))}
         </ol>
-      </div>
-
-      {/* ── Cash trap ── */}
-      <div ref={sRefs.cash_trap} className="struct-section">
-        <div className="struct-section__title">Cash trap & triggers</div>
-        <div className="form-grid form-grid--3">
-          <div className="field"><label>OC trigger threshold</label><div className="mono-num tt-input--readonly">{ocTrigger.toFixed(2)}×</div><div className="muted" style={{ fontSize: 10.5, marginTop: 2 }}>Set in OC & EIS above</div></div>
-          <div className="field"><label>Cash trap behaviour<InfoTip><strong>Trap to reserve until cured:</strong> divert trapped cash to reserve (builds cushion).<br/><strong>Accelerate senior amortisation:</strong> pay down senior principal early instead — senior WAL shortens.<br/><strong>Both:</strong> fill reserve to cap first, then accelerate senior with the remainder.</InfoTip></label><select className="tt-select" value={cashTrap.behaviour} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, behaviour: e.target.value })}><option>Trap to reserve until cured</option><option>Accelerate senior amortisation</option><option>Both</option></select></div>
-          <div className="field"><label>Reserve cap (% of pool)<InfoTip>Maximum reserve balance. Once reserve reaches this cap, excess trapped cash flows to originator (in Trap mode) or to senior pay-down (in Both mode).</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.reserveCapPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, reserveCapPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
-          <div className="field" style={{ gridColumn: 'span 2' }}><label>Cure condition</label><textarea className="tt-input" rows={2} value={cashTrap.cureCondition} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cureCondition: e.target.value })} /></div>
-          <div className="field"><label>Cumulative loss trigger<InfoTip>Kill-switch threshold. Once cumulative pool losses ÷ initial pool ≥ this %, the deal forcibly switches to amortising mode regardless of revolving window. Stops replenishment; all collections accelerate senior. Protects investors when the pool deteriorates faster than expected.</InfoTip></label><div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" value={cashTrap.cumLossTriggerPct} disabled={ro} onChange={e => setCashTrap({ ...cashTrap, cumLossTriggerPct: parseFloat(e.target.value) || 0 })} /><span className="tt-suffix">%</span></div></div>
-        </div>
       </div>
 
       {/* Junior note treatment */}

@@ -2723,14 +2723,15 @@ input[type="date"].tt-input { font-family: var(--font-sans); }
 /* Structure summary card — re-styled for our JSX */
 .struct-summary {
   display: block;
-  background: linear-gradient(135deg, var(--ink-900), var(--ink-950, #0a0a14));
-  color: var(--ink-100);
+  background: #fff;
+  color: var(--ink-900);
   border-radius: 12px;
   padding: 18px 20px;
-  border: 1px solid var(--ink-800);
+  border: 1px solid var(--ink-200);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 .struct-summary .struct-section__title {
-  color: var(--amber-400);
+  color: var(--ink-500);
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -2742,6 +2743,9 @@ input[type="date"].tt-input { font-family: var(--font-sans); }
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ink-100);
 }
 .struct-summary .kpi-cell {
   background: transparent;
@@ -2749,16 +2753,17 @@ input[type="date"].tt-input { font-family: var(--font-sans); }
   padding: 0;
 }
 .struct-summary .mini-eyebrow {
-  color: var(--ink-400);
+  color: var(--ink-500);
 }
 .struct-summary .mono-num {
-  color: #fff;
+  color: var(--ink-900);
   font-size: 16px;
 }
 .struct-summary--bad {
-  background: linear-gradient(135deg, oklch(0.3 0.12 30), oklch(0.2 0.1 25));
-  border-color: oklch(0.4 0.15 30);
+  background: oklch(0.99 0.012 30);
+  border-color: oklch(0.85 0.07 30);
 }
+.struct-summary--bad .mono-num { color: var(--bad-700); }
 .struct-summary__warn {
   margin-top: 14px;
   padding: 10px 14px;
@@ -2784,10 +2789,16 @@ input[type="date"].tt-input { font-family: var(--font-sans); }
 .tranche-table tbody tr:hover {
   background: var(--ink-50);
 }
-.tranche-table .tt-input,
-.tranche-table .tt-select { min-width: 70px; padding: 4px 8px; font-size: 12px; }
+/* Defaults — minimum width keeps numeric inputs readable but allows growth */
+.tranche-table .tt-input { min-width: 70px; padding: 4px 8px; font-size: 12px; }
+.tranche-table .tt-select { min-width: 110px; padding: 4px 22px 4px 8px; font-size: 12px; }
+/* Wider selects for columns with long option labels */
+.tranche-table .tt-select--wide { min-width: 190px; }
 .tranche-table .tt-input-with-suffix .tt-input { padding: 4px 6px; }
 .tranche-table .tt-input-with-suffix .tt-suffix { padding: 0 6px; }
+/* Give the retention column enough room for "Retained · First-Loss Guarantee" */
+.tranche-table thead th.tt-col-retained,
+.tranche-table tbody td.tt-col-retained { min-width: 200px; }
 
 /* Expense table bridging */
 .expense-table {
