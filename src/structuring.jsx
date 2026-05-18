@@ -104,6 +104,7 @@ function runWaterfallEngine(cfg) {
     pool, tranches, ocPct, ocTrigger, juniorForm,
     eisEnabled, eisRate = 0, eisTreatment = 'Trap into reserve account',
     reserveFloor,
+    initialReservePct,  // % of pool funded into reserve at deal close (defaults to reserveFloor)
     expenses, priorityRevolving, priorityAmortising,
     structureMode, revolvingStart, revolvingEnd,
     replenishmentMode, replenishmentPct, replenishmentFixed,
@@ -147,7 +148,12 @@ function runWaterfallEngine(cfg) {
   let flgCalledM   = 0;
 
   let poolBalanceM = pool.outstandingM;
-  let reserveM = 0;
+  // Initial reserve funding (Option A) — originator posts this at deal close.
+  // Default is the configured reserveFloor so the reserve starts at target
+  // and `reserve_topup` only fires if the reserve gets drawn below floor.
+  const initialFundingPct = (initialReservePct != null ? initialReservePct : reserveFloor) || 0;
+  const initialReserveM = pool.outstandingM * (initialFundingPct / 100);
+  let reserveM = initialReserveM;
   let cumLossesM = 0;
   let cumOriginatorM = 0;
   let cumServicerM = 0;
@@ -196,9 +202,12 @@ function runWaterfallEngine(cfg) {
     })
     .reduce((s, t) => s + t.initialM, 0);
   const fdPostedM = isCashFD ? juniorTrNotional : 0;
+  // Originator funds the initial reserve at deal close (real cash outflow).
+  // This makes the reserve live from period 0 onwards — `reserve_topup` then
+  // only fires if the reserve is drawn down below floor in some later period.
   const originatorCashflows = [{
     month: 0,
-    amount: externalNotesM - pool.outstandingM - fdPostedM,
+    amount: externalNotesM - pool.outstandingM - fdPostedM - initialReserveM,
   }];
 
   for (let m = 1; m <= totalMonths; m++) {
@@ -864,6 +873,9 @@ const Structuring = ({ currency = 'KES' }) => {
   const [eisRate, setEisRate] = React.useState(2.0);
   const [eisTreatment, setEisTreatment] = React.useState('Trap into reserve account');
   const [reserveFloor, setReserveFloor] = React.useState(partC.defaultReserveFloor);
+  // Initial reserve funding — originator posts this at deal close (Option A).
+  // Defaults to reserveFloor so the reserve starts at target.
+  const [initialReservePct, setInitialReservePct] = React.useState(partC.defaultReserveFloor);
 
   // M2-C2 Waterfall state
   const [structureMode, setStructureMode] = React.useState('static');
@@ -908,7 +920,7 @@ const Structuring = ({ currency = 'KES' }) => {
       pool: partC.pool,
       tranches,
       ocPct, ocTrigger, juniorForm,
-      eisEnabled, eisRate, eisTreatment, reserveFloor,
+      eisEnabled, eisRate, eisTreatment, reserveFloor, initialReservePct,
       expenses, priorityRevolving: priorityRev, priorityAmortising: priorityAmort,
       structureMode,
       revolvingStart: revolving.startMonth, revolvingEnd: revolving.endMonth,
@@ -932,7 +944,7 @@ const Structuring = ({ currency = 'KES' }) => {
       }));
     }
     return out;
-  }, [scenarios, tranches, ocPct, ocTrigger, juniorForm, eisEnabled, eisRate, eisTreatment, reserveFloor, expenses, priorityRev, priorityAmort, structureMode, revolving, cashTrap, conventions, eligibilityRules]);
+  }, [scenarios, tranches, ocPct, ocTrigger, juniorForm, eisEnabled, eisRate, eisTreatment, reserveFloor, initialReservePct, expenses, priorityRev, priorityAmort, structureMode, revolving, cashTrap, conventions, eligibilityRules]);
   const activeEngine = engineByScenario[activeScenarioId];
 
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 1800); };
@@ -997,6 +1009,7 @@ const Structuring = ({ currency = 'KES' }) => {
     tranches={tranches} setTranches={setTranches} ocPct={ocPct} setOcPct={setOcPct} ocTrigger={ocTrigger} setOcTrigger={setOcTrigger}
     juniorForm={juniorForm} setJuniorForm={setJuniorForm} eisEnabled={eisEnabled} setEisEnabled={setEisEnabled} eisRate={eisRate} setEisRate={setEisRate}
     eisTreatment={eisTreatment} setEisTreatment={setEisTreatment} reserveFloor={reserveFloor} setReserveFloor={setReserveFloor}
+    initialReservePct={initialReservePct} setInitialReservePct={setInitialReservePct}
     totalAlloc={totalAlloc} allocOK={allocOK} weightedCoupon={weightedCoupon} spreadOverWAC={spreadOverWAC}
     engine={engineByScenario.base}
     structureMode={structureMode} setStructureMode={setStructureMode} revolving={revolving} setRevolving={setRevolving}
@@ -1168,6 +1181,7 @@ function StructureScreen(props) {
     tranches, setTranches, ocPct, setOcPct, ocTrigger, setOcTrigger,
     juniorForm, setJuniorForm, eisEnabled, setEisEnabled, eisRate, setEisRate,
     eisTreatment, setEisTreatment, reserveFloor, setReserveFloor,
+    initialReservePct, setInitialReservePct,
     totalAlloc, allocOK, weightedCoupon, spreadOverWAC,
     engine,
     structureMode, setStructureMode, revolving, setRevolving,
@@ -1470,11 +1484,15 @@ function StructureScreen(props) {
       <div className="struct-section">
         <div className="struct-section__title">Reserve account</div>
         <div className="struct-section__sub" style={{ marginBottom: 14 }}>
-          One shared reserve account. Filled by three waterfall steps: <code>reserve_topup</code> keeps it ≥ floor, <code>cash_trap</code> tops up to cap when OC degrades, <code>eis_strip</code> tops up to cap when EIS is in trap mode.
+          One shared reserve account. Funded by the originator at deal close (Initial funding), then maintained by three waterfall steps: <code>reserve_topup</code> defends the floor if the reserve gets drawn down, <code>cash_trap</code> tops up to cap when OC degrades, <code>eis_strip</code> tops up to cap when EIS is in trap mode.
         </div>
         <div className="form-grid form-grid--3">
           <div className="field">
-            <label>Reserve floor (% of pool)<InfoTip>Minimum reserve balance, defended every period. The <code>reserve_topup</code> waterfall step diverts collections whenever reserve drops below this floor. Provides liquidity for missed coupons.</InfoTip></label>
+            <label>Initial funding (% of pool)<InfoTip>Reserve balance at deal close. Originator posts this as a real cash outflow at month 0 (reduces their day-1 cash advance). The reserve sits at this level from period 0 onwards. Default = reserveFloor so the reserve is "at target" from the start.</InfoTip></label>
+            <div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.1" value={initialReservePct} disabled={ro} onChange={e => setInitialReservePct(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div>
+          </div>
+          <div className="field">
+            <label>Reserve floor (% of pool)<InfoTip>Minimum reserve balance defended throughout the deal. If reserve ever drops below floor (e.g. drawn down to cover a missed coupon), the <code>reserve_topup</code> waterfall step diverts collections to refill. Typically equal to initial funding.</InfoTip></label>
             <div className="tt-input-with-suffix"><input className="tt-input tt-input--num" type="number" step="0.1" value={reserveFloor} disabled={ro} onChange={e => setReserveFloor(parseFloat(e.target.value) || 0)} /><span className="tt-suffix">%</span></div>
           </div>
           <div className="field">
