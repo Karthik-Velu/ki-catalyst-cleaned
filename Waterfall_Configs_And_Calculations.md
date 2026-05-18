@@ -1,673 +1,549 @@
 # Waterfall Configs & Calculations
 
-Reference doc for the structuring engine: every configurable field, every
-formula, every conditional branch. Authoritative — the engine in
-`src/structuring.jsx → runWaterfallEngine` is the source; this note explains it
-in plain English.
-
-Pair with: `Structuring_Engine_Gaps_Plan.md` (the gap-closure history) and
-CLAUDE.md Structuring section (the conventions index).
+Engine: `src/structuring.jsx → runWaterfallEngine(cfg)`.
+Per-period simulation, one month per iteration. Source-authoritative.
 
 ---
 
-## 1. Engine inputs at a glance
+## 1. Configs — what each field sets
 
-Per-period engine state is computed from these configured inputs (set on the
-Securitisation Structure screen, M2-C1 + M2-C2):
+### 1.1 Pool
+| Field | Type | Sets |
+|---|---|---|
+| `pool.outstandingM` | M (KES) | Starting `poolBalanceM` and `poolInitial` |
+| `pool.eclRate` | % p.a. | Starting `effectiveEclRate`; reused for replenishment ECL |
+| `pool.wacAnnual` | % p.a. | Pool yield → `schedInt` |
+| `pool.tenorMonthsAvg` | months | Amortising `schedPr` divisor |
+| `pool.loans` | count | Base for `per_loan` expenses |
 
-| Group | Field | Default | What it controls |
-|---|---|---|---|
-| **Pool** | `pool.outstandingM` | from approved pool | Starting pool balance |
-| | `pool.eclRate` | from approved pool | Starting annual ECL rate |
-| | `pool.wacAnnual` | from approved pool | Pool weighted-average coupon |
-| | `pool.tenorMonthsAvg` | from approved pool | Average remaining tenor |
-| **Tranches** | `tranches[].sizePct` | 75 / 8 / 5 | % of pool issued as that tranche |
-| | `tranches[].couponPa` | 14 / 18 / 22 | Coupon rate p.a. |
-| | `tranches[].tenorMonths` | 24 / 24 / 30 | Tenor of the tranche |
-| | `tranches[].repayment` | Amortising / Bullet | Principal repayment profile |
-| | `tranches[].retained` | false | Originator retains the tranche (cashflows fold into originator IRR; cash advance drops by retained notional) |
-| **Junior form** | inline 4-option selector on junior row | Subordinated Note | Sub Note / Cash FD / FLG (see §6) |
-| **OC** | `ocPct` | 12 | Over-collateralisation % (pure cushion, not issued) |
-| | `ocTrigger` | 1.10 | OC ratio threshold below which cash trap activates |
-| **Reserve** | `reserveFloor` | 1 % | Minimum reserve balance (defended by `reserve_topup`) |
-| | `cashTrap.reserveCapPct` | 5 % | Maximum reserve balance (cap for `cash_trap` and `eis_strip`) |
-| **EIS** | `eisEnabled` | true | Whether `eis_strip` waterfall step runs |
-| | `eisRate` | 2 % | Carve-out rate p.a. |
-| | `eisTreatment` | Trap into reserve | Trap → reserve, OR Release → originator |
-| **Cash trap** | `cashTrap.behaviour` | Trap to reserve until cured | Trap / Accelerate senior / Both |
-| | `cashTrap.cureOcRatio` | 1.20 | OC ratio at which trap cures |
-| | `cashTrap.curePeriods` | 2 | Consecutive periods cure must hold |
-| | `cashTrap.cumLossTriggerPct` | 8 % | Kill-switch — force amortising when cum losses exceed this |
-| **Structure mode** | `structureMode` | revolving | static OR revolving |
-| | `revolvingStart` / `revolvingEnd` | 1 / 18 | Months of revolving window |
-| | `replenishMode` | pct_principal | pct_principal OR fixed |
-| | `replenishPct` | 100 | Cap as % of schedPr |
-| | `replenishFixed` | 0 | Fixed M / period (when fixed) |
-| | `eligibilityRules` | (filter rule tree) | Drives replenishment pool quality factor |
-| **Conventions** | `paymentFrequency` | Monthly | Monthly / Quarterly / Annual — gates which months pay |
-| | `dayCount` | Act/365 | Act/365 / Act/360 / 30/360 — multiplier on monthly fraction |
-| | `collectionLagDays` | 5 | Days between borrower payment and SPV cash availability |
-| | `firstPaymentDate` | 2026-07-15 | Currently informational |
-| **Expenses** | `expenses[]` | trustee, servicer, audit, etc. | Per-line basis: fixed / pct_pool_pa / pct_collections / pct_notes_pa / per_loan |
-| **Waterfall priority** | `priorityRev[]` / `priorityAmort[]` | (default lists) | Ordered list of waterfall steps with `enabled` flag |
-| **Scenario overlays** | `lossMult` | 1.0 | Multiplier on monthly ECL |
-| | `cprPct` | 0 | Annual constant prepayment rate |
-| | `haircutBps` | 0 | Reduces pool WAC by this many bps |
-| | `timing` | Uniform | Uniform / Front / Back loss timing |
-| | `timingPivotMonth` | 12 | Front/Back pivot month |
-| | `shockMonth` / `shockPct` | null / 0 | One-off loss shock |
+### 1.2 Tranches (`tranches[]`)
+| Field | Type | Sets |
+|---|---|---|
+| `sizePct` | % | `initialM = pool.outstandingM × sizePct / 100` |
+| `couponPa` | % p.a. | `sr/mz/jr_interest` formula |
+| `tenorMonths` | months | Amortising `sr/mz/jr_principal` divisor; Bullet maturity month |
+| `repayment` | `Bullet` / `Amortising` | Bullet pays full notional at `tenorMonths`; Amortising pays linearly across remaining periods |
+| `retained` | bool | If true: tranche excluded from `externalNotesM` (month-0 cash advance drops by `initialM`); tranche cashflows fold into originator stream |
+
+### 1.3 Junior form (`juniorForm`)
+Single 4-state selector on the junior tranche row. Effects: §5.
+- `Subordinated Note` — junior is a real note (sold or retained per `tranche.retained`)
+- `Cash FD` — always retained; originator posts FD cash at month 0
+- `First-Loss Guarantee` — always retained; no upfront cash, contingent only
+
+### 1.4 OC, EIS, Reserve
+| Field | Sets |
+|---|---|
+| `ocPct` | OC cushion as % of pool. Not issued as a note. Sizing-only input. |
+| `ocTrigger` | OC ratio threshold to activate cash trap |
+| `eisEnabled` | If false: `reserve_topup` and `eis_strip` steps return 0 |
+| `eisRate` | % p.a. — drives `eis_strip` gross |
+| `eisTreatment` | `Trap into reserve account` / `Release to originator periodically` |
+| `initialReservePct` | % of pool funded into reserve at deal close. Defaults to `reserveFloor`. Real cash outflow at month 0. |
+| `reserveFloor` | % of pool. Floor defended by `reserve_topup` |
+| `cashTrap.reserveCapPct` | % of pool. Cap for `cash_trap` fills (Trap / Both). Not enforced by `eis_strip`. |
+
+### 1.5 Cash trap (`cashTrap`)
+| Field | Sets |
+|---|---|
+| `behaviour` | `Trap to reserve until cured` / `Accelerate senior amortisation` / `Both` |
+| `cureOcRatio` | OC ratio that, sustained for `curePeriods`, releases the trap. Default 1.20 |
+| `curePeriods` | Consecutive periods required for cure. Default 2 |
+| `cumLossTriggerPct` | Kill-switch: when `cumLossesM / poolInitial × 100 ≥` this, force amortising mode for the rest of the deal (one-way) |
+
+### 1.6 Structure mode
+| Field | Sets |
+|---|---|
+| `structureMode` | `static` / `revolving` |
+| `revolvingStart`, `revolvingEnd` | Months bracketing the revolving window |
+| `replenishmentMode` | `pct_principal` / `fixed` |
+| `replenishmentPct` | Cap as % of `schedPr` (when `pct_principal`) |
+| `replenishmentFixed` | Flat M / period (when `fixed`) |
+| `eligibilityRules` | Filter rule tree. Drives `eligibilityFactor` ∈ [0.70, 1.00] — see §6 |
+
+### 1.7 Conventions (`conventions`)
+| Field | Sets |
+|---|---|
+| `paymentFrequency` | `Monthly` / `Quarterly` / `Annual`. Engine accrues monthly; tranches pay only when `m % payEveryNMonths == 0`. `payEveryNMonths = 12 / paymentsPerYear` |
+| `dayCount` | `Act/365` → factor 1.0; `Act/360` and `30/360` → factor 365/360 ≈ 1.0139. Multiplied into the monthly yield. |
+| `collectionLagDays` | `lagMonths = ceil(lagDays / 30)`. Collections from period `t` arrive in period `t + lagMonths`. |
+| `firstPaymentDate` | Informational only — not consumed by the engine. |
+
+### 1.8 Expenses (`expenses[]`)
+Each line `{ basis, rate }`. Summed in the `expenses` step.
+
+| Basis | Per-period amount |
+|---|---|
+| `fixed_per_period` | `rate` |
+| `pct_pool_pa` | `poolBalanceM × rate / 100 / 12` |
+| `pct_collections` | `netColl × rate / 100` |
+| `pct_notes_pa` | `currentNotes × rate / 100 / 12` where `currentNotes = Σ trancheState[i].notionalM` for `type != Junior` OR `juniorForm == Subordinated Note` |
+| `per_loan` | `pool.loans × rate / 1_000_000` |
+
+### 1.9 Priority lists (`priorityRevolving`, `priorityAmortising`)
+Ordered array of `{ id, enabled }`. Step IDs:
+`expenses`, `sr_interest`, `mz_interest`, `sr_principal`, `mz_principal`, `jr_principal`, `reserve_topup`, `replenishment`, `cash_trap`, `eis_strip`, `residual`.
+
+Order constraints enforced at the drop handler — see §7.
+
+### 1.10 Scenario overlays
+| Field | Sets |
+|---|---|
+| `lossMult` | Multiplies `periodEclRate`. 1.5× = 50% more losses |
+| `cprPct` | `monthlyCPR = 1 − (1 − cprPct/100)^(1/12)`. Applied to `poolBalanceM` each period as prepay |
+| `haircutBps` | `wacFactor = 1 − bps/10000`; multiplied into pool monthly yield. Positive = stress (yield cut) |
+| `timing` | `Uniform` / `Front` / `Back`. See §8 |
+| `timingPivotMonth` | Pivot month for Front/Back. Default 12 |
+| `shockMonth`, `shockPct` | One-off: at `m == shockMonth`, add `poolBalanceM × shockPct / 100` to that period's losses |
 
 ---
 
 ## 2. Per-period algorithm
 
-For each month `m` from 1 to `min(48, tenor + 6)` (cap removed in Chunk 1):
+For each month `m` from 1 to `min(600, max(tranches.tenorMonths) + 6)`:
 
 ```
-1. Evaluate kill-switch
-   if (cumLosses / poolInitial × 100) ≥ cumLossTriggerPct → cumLossKillSwitchHit = true
+1. Kill-switch
+   if !cumLossKillSwitchHit and (cumLossesM / poolInitial × 100) ≥ cumLossTriggerPct:
+       cumLossKillSwitchHit = true   // one-way; no reset
 
-2. Determine mode for this period
+2. Mode resolution
    isRevolving = !cumLossKillSwitchHit
-              && structureMode == revolving
-              && revolvingStart ≤ m ≤ revolvingEnd
-   order = isRevolving ? priorityRev : priorityAmort
+              and structureMode == 'revolving'
+              and revolvingStart ≤ m ≤ revolvingEnd
+   order = isRevolving ? priorityRevolving : priorityAmortising
 
-3. Compute collections (before loss absorption)
-   schedInt = poolBalance × (WAC × dayCountFactor × (1 - haircutBps/10000)) / 12
-   schedPr  = isRevolving ? poolBalance × 0.04 : poolBalance / monthsLeft
-   timingFactor = 
-       if timing == 'Front' && m ≤ timingPivotMonth: 1.6
-       if timing == 'Front' && m >  timingPivotMonth: 0.4
-       if timing == 'Back'  && m ≤ timingPivotMonth: 0.4
-       if timing == 'Back'  && m >  timingPivotMonth: 1.6
-       else: 1.0
-   periodEclRate = effectiveEclRate / 12 × lossMult
-   losses   = poolBalance × periodEclRate × timingFactor
-              + (shockMonth == m ? poolBalance × shockPct/100 : 0)
-   prepay   = poolBalance × monthlyCPR  (where monthlyCPR derived from cprPct)
+3. Gross collections (before loss absorption)
+   monthsLeft    = max(1, pool.tenorMonthsAvg − m + 1)
+   monthlyYield  = (pool.wacAnnual / 100 / 12) × wacFactor × dayCountFactor
+   schedInt      = poolBalanceM × monthlyYield
+   schedPr       = isRevolving ? poolBalanceM × 0.04 : poolBalanceM / monthsLeft
+   timingF       = 1.0 (Uniform)
+                 | Front: m ≤ pivot → 1.6, m > pivot → 0.4
+                 | Back:  m ≤ pivot → 0.4, m > pivot → 1.6
+   periodEclRate = (effectiveEclRate / 100) / 12 × lossMult
+   lossesM       = poolBalanceM × periodEclRate × timingF
+                 + (m == shockMonth ? poolBalanceM × shockPct / 100 : 0)
+   prepayM       = poolBalanceM × monthlyCPR
 
-4. Apply junior first-loss absorption (junior form specific — see §6)
-   - Sub Note: jrTr.notionalM reduces by min(losses, jrTr.notionalM)
-   - Cash FD: juniorFD reduces by min(losses, juniorFD)
-   - FLG: flgBuffer reduces; each drain emits negative originator cashflow
+4. Junior first-loss absorption (§5)
+   Cash FD : juniorFD   −= min(lossesM, juniorFD)
+   FLG     : flgBuffer  −= min(lossesM, flgBuffer)
+             flgCalledM += absorbed
+             originatorCashflows.push({ month: m, amount: −absorbed })
+   Sub Note: juniorTr.notionalM −= min(lossesM, juniorTr.notionalM)
 
-5. Compute net collections available to the waterfall
-   grossColl    = max(0, schedInt + schedPr + prepay - losses)
-   netColl      = collectionLagDays > 0 ? grossColl_from_period(m - lagMonths) : grossColl
+5. Net collections (after lag)
+   grossThisM = max(0, schedInt + schedPr + prepayM − lossesM)
+   collQueue.push(grossThisM)
+   netColl    = lagMonths == 0 ? grossThisM
+                                : (m > lagMonths ? collQueue[m − 1 − lagMonths] : 0)
+   cumLossesM += lossesM
 
-6. Walk the priority list top-down
-   runningCash = netColl
-   for each enabled step in order:
-       amountDue = formula for that step (see §3)
-       paid      = min(amountDue, runningCash)
-       shortfall = amountDue - paid
-       runningCash -= paid
-       (route paid into the appropriate accumulator — reserve, tranche notional, originator stream, etc.)
+6. Walk priority list top-down
+   cash = netColl
+   for step in order where step.enabled:
+       due       = formula for step.id (§3)
+       paid      = min(due, cash)
+       shortfall = max(0, due − paid)
+       cash     -= paid
+       route paid (§3)
 
 7. Update balances
-   poolBalance     -= (schedPr + prepay + losses) ; then += replenish (if any)
-   if replenish > 0: effectiveEclRate = blend(remaining × current, replenish × current × eligibilityFactor)
-   trancheNotional -= principal paid for each tranche
-   reserve         += (reserve_topup paid) + (cash_trap paid in Trap mode) + (eis_strip paid in Trap mode)
+   remainingAfter = max(0, poolBalanceM − schedPr − prepayM − lossesM)
+   poolBalanceM   = remainingAfter + replenish   // replenish set by step 6
+   if replenish > 0 and poolBalanceM > 0:
+       newReplEcl       = pool.eclRate × eligibilityFactor
+       effectiveEclRate = (remainingAfter × effectiveEclRate
+                          + replenish × newReplEcl) / poolBalanceM
 
-8. Compute OC ratio for next period
-   srNotional + mzNotional = sum of senior + mezz outstanding
-   ocRatio = poolBalance / (srNotional + mzNotional)
+8. OC ratio (used by cash trap next period)
+   ocRatio = (sr + mz) > 0 ? poolBalanceM / (sr + mz) : null
+
+9. periods.push({ ... })
+   Break early if every trancheState[i].notionalM < 0.01 and m > 12.
 ```
+
+After the loop: Cash FD release, retained-tranche fold-in, servicer distribution — see §9.
 
 ---
 
 ## 3. Waterfall step formulas
 
-The priority list is just an ordered set of these step IDs. The engine
-evaluates each step's `amountDue` using these formulas. `paid = min(due,
-runningCash)`.
+For each enabled step, the engine computes `due`, sets `paid = min(due, cash)`, decrements `cash`, then routes `paid`.
 
 ### `expenses`
 ```
-sum over expenses[]:
-  basis = 'fixed_per_period':    rate
-  basis = 'pct_pool_pa':         poolBalance × rate/100/12
-  basis = 'pct_collections':     netColl × rate/100
-  basis = 'pct_notes_pa':        initialNotes × rate/100/12
-  basis = 'per_loan':            pool.loans × rate / 1_000_000
+due = sum over expenses[] using basis (§1.8)
+route: cumServicerM += paid
 ```
-`initialNotes` excludes junior unless `juniorForm == 'Subordinated Note'`.
 
-### `sr_interest` / `mz_interest`
+### `sr_interest`, `mz_interest`
 ```
-trancheNotional × couponPa / 12 × dayCountFactor
+if m % payEveryNMonths != 0: due = 0
+else: due = trancheNotional × (couponPa / 100) × dayCountFactor × (payEveryNMonths / 12)
+route: tranche.cumIntPaidM += paid
+       tranche.cumIntShortM += shortfall
+       if paid > 0: tranche.cashflowsM.push({ month: m, amount: paid })
 ```
-Paid only on cycle months when `paymentFrequency != Monthly`. Day count factor:
-- Act/365 → 1.0
-- Act/360 → 365/360 ≈ 1.0139
-- 30/360 → 1.0 (in monthly model, equivalent to Act/365)
 
-### `sr_principal` / `mz_principal`
+### `sr_principal`, `mz_principal`
 ```
-if (repayment == 'Bullet'):
-    return m == tenor ? notional : 0
-return notional / max(1, tenor - (m - 1))
+if repayment == 'Bullet':
+    due = (m == tenorMonths) ? notionalM : 0
+else:
+    if m % payEveryNMonths != 0: due = 0
+    else:
+        periodsRemaining = max(1, ceil((tenorMonths − (m − payEveryNMonths)) / payEveryNMonths))
+        due = notionalM / periodsRemaining
+route: tranche.notionalM = max(0, notionalM − paid)
+       tranche.cumPrPaidM += paid
+       tranche.cumPrShortM += shortfall
+       if paid > 0: tranche.cashflowsM.push({ month: m, amount: paid })
 ```
 
 ### `jr_principal`
 ```
-if (juniorForm != 'Subordinated Note'): return 0
-same formula as sr/mz_principal
+if juniorForm != 'Subordinated Note': due = 0
+else: same formula as sr/mz_principal
+route: same as sr/mz_principal
 ```
-Only Sub Note junior gets cash-pay treatment. Cash FD and FLG don't pay a
-junior coupon or principal — see §6.
+Cash FD and FLG juniors pay no junior coupon or principal.
 
 ### `reserve_topup`
 ```
-if (!eisEnabled): return 0
+if !eisEnabled: due = 0
 target = poolInitial × reserveFloor / 100
-return max(0, target − reserveBalance)
+due    = max(0, target − reserveM)
+route: reserveM += paid
 ```
 
 ### `replenishment`
 ```
-if (!isRevolving): return 0
-if (replenishMode == 'fixed'): return replenishFixed
-return schedPr × replenishPct / 100
+if !isRevolving: due = 0
+if replenishmentMode == 'fixed': due = replenishmentFixed
+else: due = schedPr × replenishmentPct / 100
+route: replenish = paid   // added to poolBalanceM in algorithm step 7
 ```
-Paid cash is added to `poolBalance` for next period. Quality-adjusted via
-`eligibilityFactor` (§7).
 
 ### `cash_trap`
+Activation/cure state, updated when this step runs:
 ```
-ocRatio = poolBalance / (srNotional + mzNotional)
-if (ocRatio < ocTrigger):
-    trapActive = true
+sr = Σ senior notional, mz = Σ mezz notional
+oc = (sr + mz) > 0 ? poolBalanceM / (sr + mz) : 999
 
-if (trapActive):
-    cap = poolInitial × reserveCapPct / 100
-    behaviour controls routing — see §5
-else:
-    return 0
+if oc < ocTrigger:
+    trapActive = true
+    cureStreak = 0
+elif trapActive:
+    if oc ≥ cureOcRatio: cureStreak += 1
+    else:                 cureStreak = 0
+    if cureStreak ≥ curePeriods:
+        trapActive = false
+        cureStreak = 0
 ```
-Cure logic — see §5.
+
+Due / route (only when `trapActive`):
+```
+cap = poolInitial × cashTrap.reserveCapPct / 100
+
+behaviour == 'Trap to reserve until cured':
+    due  = min(cash, max(0, cap − reserveM))
+    route: reserveM += paid
+
+behaviour == 'Accelerate senior amortisation':
+    due  = cash
+    route: reduce = min(paid, senior.notionalM)
+           senior.notionalM   -= reduce
+           senior.cumPrPaidM  += reduce
+           srAccelM           += reduce
+           if reduce > 0: senior.cashflowsM.push({ month: m, amount: reduce })
+
+behaviour == 'Both':
+    due  = cash
+    route: toReserve = min(paid, max(0, cap − reserveM))
+           reserveM += toReserve
+           toSenior = paid − toReserve
+           apply toSenior to senior.notionalM via 'Accelerate' routing
+
+if paid > 0: trapEvents += 1
+```
 
 ### `eis_strip`
 ```
-if (!eisEnabled): return 0
-gross = poolBalance × eisRate / 100 / 12
-return max(0, gross - periodLosses)
+if !eisEnabled: due = 0
+stripGross = poolBalanceM × eisRate / 100 / 12
+due        = max(0, stripGross − lossesM)
+
+route by eisTreatment:
+  'Release to originator periodically':
+      cumOriginatorM += paid
+      originatorCashflows.push({ month: m, amount: paid })
+  'Trap into reserve account':
+      reserveM += paid     // no cap enforcement here — reserve can exceed cap
+
+cumEisM += paid
 ```
-Paid amount routes per `eisTreatment`:
-- "Trap into reserve account" → adds to reserve up to cap; excess to originator
-- "Release to originator periodically" → flows directly to originator
 
 ### `residual`
 ```
-return runningCash  // everything left at this point goes to originator
+due  = cash
+route: cumOriginatorM += paid
+       if paid > 0: originatorCashflows.push({ month: m, amount: paid })
 ```
 
 ---
 
-## 4. Reserve account semantics
+## 4. Reserve account
 
-There is **one physical reserve account** (`reserveM` in the engine). Two
-configured bounds — floor and cap — and three filling steps.
+One physical balance `reserveM`. Funded at deal close; filled by three steps; floor and cap configured.
 
+### Initialisation (month 0)
 ```
-┌─ Cap (reserveCapPct × poolInitial) ─────── ceiling for cash_trap and eis_strip
-│
-│  ← cash_trap (Trap mode) fills toward cap
-│  ← eis_strip (Trap treatment) fills toward cap
-│
-├─ Floor (reserveFloor × poolInitial) ────── target maintained by reserve_topup
-│
-│  ← reserve_topup keeps reserve ≥ floor by diverting collections
-│
-└─ 0
+initialFundingPct = (initialReservePct != null) ? initialReservePct : (reserveFloor || 0)
+reserveM          = poolInitial × initialFundingPct / 100
+originatorCashflows[0].amount −= reserveM   // real cash outflow
 ```
 
-Releases from reserve happen implicitly when:
-- Reserve balance > cap → excess flows to originator (in Trap mode) or to senior
-  accel (in Both mode)
-- Deal end → residual reserve becomes part of final originator cashflow
+### Bounds
+- **Floor** = `reserveFloor × poolInitial / 100` — defended by `reserve_topup`
+- **Cap** = `cashTrap.reserveCapPct × poolInitial / 100` — enforced by `cash_trap` (Trap, Both). NOT enforced by `eis_strip` Trap routing.
 
-In Chunk 2 the reserve floor and cap are exposed as separate config fields
-even though they share one physical account. They're bounds on the same value.
+### Fillers
+- `reserve_topup` — fills toward floor; gated by `eisEnabled`
+- `cash_trap` (Trap / Both) — fills toward cap; remainder (Both) accelerates senior
+- `eis_strip` (Trap treatment) — adds to reserve unconditionally
+
+### Releases
+Reserve is NOT auto-released to the originator at deal end by the current engine. Implicit releases above cap occur only during `cash_trap` Trap routing (cash refused into reserve flows through residual instead).
 
 ---
 
-## 5. Cash trap mechanic
+## 5. Junior form mechanics
 
-Activates when `OC ratio < OC trigger`. Once active, stays active until cured.
+Let `juniorTrNotional = juniorTr.initialM`.
 
-### Three behaviours
+### Subordinated Note (`juniorForm == 'Subordinated Note'`)
+- Counts toward `currentNotes` for `pct_notes_pa` expense basis
+- `jr_principal` step active
+- First-loss: `juniorTr.notionalM −= min(lossesM, juniorTr.notionalM)`
+- Month-0 originator cash: `externalNotesM − poolInitial − initialReserveM`
+- If `juniorTr.retained = true`: junior excluded from `externalNotesM`; junior interest + principal cashflows fold into originator stream
 
-**1. Trap to reserve until cured** (default)
-- Trapped cash → reserve up to cap
-- Reserve cap reached: trap is essentially full, extra cash flows to residual
+### Cash FD (`juniorForm == 'Cash FD'`, always retained)
+- Excluded from `currentNotes` (expense base)
+- `jr_principal` returns 0
+- Month 0: originator posts `juniorTrNotional` as FD (`fdPostedM = juniorTrNotional`); month-0 cashflow includes `− fdPostedM`
+- State variable: `juniorFD` starts at `juniorTrNotional`
+- First-loss: `juniorFD −= min(lossesM, juniorFD)`
+- Deal end: `originatorCashflows.push({ month: lastM, amount: juniorFD })` — residual FD released
 
-**2. Accelerate senior amortisation**
-- Trapped cash → senior principal pay-down (early)
-- Senior notional shrinks faster, OC ratio recovers more directly
-- Senior WAL shortens
+### First-Loss Guarantee (`juniorForm == 'First-Loss Guarantee'`, always retained)
+- Excluded from `currentNotes` (expense base)
+- `jr_principal` returns 0
+- Month 0: no outflow (contingent only)
+- State variables: `flgBuffer` starts at `juniorTrNotional`, `flgCalledM = 0`
+- First-loss: `flgBuffer −= min(lossesM, flgBuffer)`; for each absorption:
+  - `flgCalledM += absorbed`
+  - `originatorCashflows.push({ month: m, amount: −absorbed })`  — FLG call
+- Deal end: no release for unused buffer
 
-**3. Both**
-- First: fill reserve to cap
-- Then: accelerate senior with the remainder
-
-### Cure logic (closed-loop)
-
-State variables maintained across periods:
-- `trapActive` (boolean)
-- `cureStreak` (integer)
-
+### `externalNotesM`
 ```
-Each period:
-  if (ocRatio < ocTrigger):
-      trapActive = true
-      cureStreak = 0
-  elif trapActive:
-      if (ocRatio ≥ cureOcRatio): cureStreak += 1
-      else: cureStreak = 0
-      if (cureStreak ≥ curePeriods):
-          trapActive = false
-          cureStreak = 0
-
-if trapActive: apply trap behaviour (above)
-else: no diversion this period
+externalNotesM = Σ trancheState[i].initialM
+                 where !retained AND (type != Junior OR juniorForm == 'Subordinated Note')
 ```
-
-The cure requires `OC ≥ cureOcRatio` for `curePeriods` consecutive periods.
-Default `cureOcRatio = 1.20`, `curePeriods = 2`.
-
-### Cumulative loss kill-switch
-
-Separate from the cash trap. Once `cumLosses / poolInitial × 100 ≥
-cashTrap.cumLossTriggerPct`:
-- `cumLossKillSwitchHit = true`
-- Engine forces `isRevolving = false` for the rest of the deal
-- Replenishment stops
-- Amortising priority list runs
-
-One-way switch — does not reset.
 
 ---
 
-## 6. Junior form mechanics (three distinct cashflow profiles)
-
-The Junior tranche row has an inline 4-option selector on the **Retention**
-column:
-- Sold (Sub Note)
-- Retained · Sub Note
-- Retained · Cash FD
-- Retained · First-Loss Guarantee
-
-Cash FD and FLG are always-retained by definition (originator is the
-funder/guarantor — no external party would post non-yielding cash or grant a
-free guarantee).
-
-### Subordinated Note
-
-The junior tranche is a real note. Treated like any other tranche in the
-waterfall:
-- Counts toward `initialNotes` for `pct_notes_pa` expense base
-- `jr_principal` step active in the priority list
-- Junior coupon flows out via the waterfall each period
-- Losses write down the junior note balance (first-loss absorption)
-
-Originator economics:
-- If junior **retained**: month-0 cash advance reduced by junior notional; periodic junior coupon + principal flow into originator IRR
-- If junior **sold**: junior cashflows belong to the external investor; originator gets only residual
-
-### Cash FD
-
-Originator posts a fixed deposit at month 0 equal to junior tranche notional.
-
-State variable: `juniorFD` (starts at `juniorTrancheNotional`).
+## 6. Eligibility factor
 
 ```
-Month 0:
-  originator cash advance -= juniorTrancheNotional   // FD posted
-
-Each period:
-  fdAbsorbed = min(periodLosses, juniorFD)
-  juniorFD -= fdAbsorbed
-  losses passed through to senior/mezz OC erosion: periodLosses - fdAbsorbed
-
-Deal end:
-  if (juniorFD > 0): originator receives juniorFD  // residual FD released
+count  = Σ over eligibilityRules: conditions with non-empty value
+factor = 1.0 − min(0.30, count × 0.03)
 ```
 
-No periodic coupon. No `jr_principal` payments.
-
-### First-Loss Guarantee
-
-No upfront cash from originator — contingent obligation only.
-
-State variable: `flgBuffer` (starts at `juniorTrancheNotional`).
-
-```
-Month 0:
-  no change to originator cash advance   // no FD posted
-
-Each period:
-  flgAbsorbed = min(periodLosses, flgBuffer)
-  flgBuffer -= flgAbsorbed
-  if (flgAbsorbed > 0):
-      originatorCashflows.push({ month: m, amount: -flgAbsorbed })   // FLG call
-  losses passed through: periodLosses - flgAbsorbed
-
-Deal end:
-  no release for unused capacity (it was contingent, never funded)
-```
-
-FLG gives the originator the best day-1 cash position but the worst contingent
-profile — if losses exceed the buffer, multiple stress periods can drive
-originator cashflow deeply negative.
-
----
-
-## 7. Eligibility-driven replenishment quality
-
-When `structureMode == revolving` and the `replenishment` step pays cash, those
-proceeds buy "new" loans into the pool. The quality of those new loans is
-controlled by `eligibilityRules`.
-
-`computeEligibilityFactor(rules)`:
-```
-count active conditions across the rule tree
-factor = 1.0 - min(0.30, count × 0.03)
-       so:
-         0 conditions → 1.00 (replenishment same quality as original pool)
-         3 conditions → 0.91 (~9% lower ECL on replenishment)
-         8+ conditions → 0.76 (~24% lower ECL; capped at 30%)
-```
-
-State variable: `effectiveEclRate` — drifts each period as replenishment blends
-in lower-ECL loans.
-
-```
-remainingAfter = poolBalance - schedPr - prepay - losses
-poolBalance    = remainingAfter + replenish
-
-if (replenish > 0 && poolBalance > 0):
-    newReplEcl = pool.eclRate × eligibilityFactor
-    effectiveEclRate = (remainingAfter × effectiveEclRate + replenish × newReplEcl)
-                       / poolBalance
-```
-
-Every subsequent period's loss calc uses `effectiveEclRate`, not the static
-`pool.eclRate`. So tightening eligibility rules in the UI visibly reduces
-losses during the revolving window — better senior coverage, higher
-originator IRR.
-
----
-
-## 8. EIS strip mechanics
-
-EIS = Excess Interest Strip — a dedicated carve-out of pool yield, structured
-as a waterfall step rather than implicit residual.
-
-### Important conceptual note
-
-The natural excess spread (Pool WAC − weighted investor coupon − expenses) is
-already captured by the originator via the `residual` line at the bottom of
-the waterfall. Enabling EIS does **not create new economics** — it changes the
-**timing and mechanism**:
-
-- EIS disabled: all excess flows out lumpy via residual at end of waterfall
-- EIS enabled + Trap: defined-rate strip goes to reserve (builds protection)
-- EIS enabled + Release: defined-rate strip flows to originator periodically
-
-### Formula (per period)
-
-```
-gross = poolBalance × eisRate / 100 / 12
-strip = max(0, gross - periodLosses)
-```
-
-The strip is netted against period losses — if losses exceed the gross strip,
-EIS pays zero that period (it absorbs a thin first layer of losses before
-flowing).
-
-### Routing (per `eisTreatment`)
-
-```
-Trap:    paid_strip → reserve (up to cap, then to originator)
-Release: paid_strip → originator (directly, every period)
-```
-
-The UI's "suggested" rate is `WAC - weighted investor coupon` — i.e. the
-natural spread. Setting EIS rate higher doesn't yield more cash; setting it
-lower means more natural excess flows through residual normally.
-
----
-
-## 9. Waterfall priority order — structural constraints
-
-The drag-drop priority list is constrained to real-world deal seniority.
-Illegal moves are blocked with an inline error banner.
-
-Rules enforced at the drop handler:
-
-| Constraint |
-|---|
-| `expenses` before every payment step |
-| `sr_interest` before `mz_interest` before `jr_principal` |
-| `sr_principal` before `mz_principal` before `jr_principal` |
-| Interest before principal within the same tranche |
-| `cash_trap` before `eis_strip` before `residual` |
-| `reserve_topup` before `residual` |
-| `replenishment` before `residual` |
-| `residual` is the very last line |
-
-Toggle-off (disabling a step) is always allowed. Reorders that don't violate
-any pair (e.g. reserve_topup ↔ replenishment) are accepted.
-
----
-
-## 10. Term Loan engine (`runTermLoanEngine`)
-
-The Term Loan flow runs a much simpler engine — no SPV, no tranches, no
-waterfall — just one loan against the pool as collateral.
-
-### Configs
-
-| Field | Effect |
+| Conditions | Factor |
 |---|---|
-| `loanAmountM` | Principal advanced to borrower |
-| `couponPa` | Interest rate on the loan |
-| `tenorMonths` | Loan tenor |
-| `repaymentType` | Equal P+I / Equal principal+interest / Bullet |
-| `acrFloor` | Minimum Asset Cover Ratio = pool / loan outstanding |
-| `acrBreachAction` | Cash sweep / Top-up / Default trigger |
-| `curePeriodDays` | Consecutive breach periods before default trigger fires |
-| `originationFee` | % of loan amount, deducted at disbursement |
-| `prepaymentPenalty` | % of prepay amount, paid to lender |
-| `dayCount` | Same as securitisation |
-| `repaymentFrequency` | Monthly / Quarterly / Bullet |
-| `chargeType` | Fixed (pool locked) / Floating (replenishes against rules) |
-| `costOfFundsPa` | Used for NPV |
-| `eligibilityRules` | When charge type = Floating, drives replenishment quality |
+| 0 | 1.00 |
+| 3 | 0.91 |
+| 5 | 0.85 |
+| 8+ | 0.76 (cap) |
 
-### Per-period algorithm
-
+Applied to replenishment ECL (algorithm step 7):
 ```
-1. Compute loan obligation
-   if Bullet:        interest = balance × rate; principal = (m == tenor) ? balance : 0
-   if Equal P+I:     EMI = loanAmount × r × (1+r)^n / ((1+r)^n - 1)
-                     interest = balance × r; principal = EMI - interest
-   if Equal pr+int:  principal = loanAmount / tenor; interest = balance × rate
-
-2. Pool evolves (Fixed): losses + prepay + scheduled amortisation reduce poolBalance
-   Pool evolves (Floating): same + replenish against eligibility rules
-
-3. Compute ACR at period end
-   acr = poolBalance / loanBalance
-
-4. Detect breach
-   if acr < acrFloor:
-       acrBreaches += 1
-       consecutiveBreaches += 1
-       apply breach action:
-           Cash sweep: sweepExtraM = min(poolBalance - acrFloor×loan, poolBalance)
-                       → diverted to loan paydown
-           Top-up:     borrowerTopUpM = max(0, acrFloor×loan - poolBalance)
-                       → pool restored
-           Default:    if consecutiveBreaches ≥ curePeriodDays/30:
-                           defaultTriggered = true; lender recovers pool collateral
-
-5. Lender receives this period
-   interest + (principal + sweepExtra) + prepayPenalty
-   on default: + min(loanOutstanding, poolBalance) as recovery
+when replenish > 0 and poolBalanceM > 0:
+    newReplEcl       = pool.eclRate × eligibilityFactor
+    effectiveEclRate = (remainingAfter × effectiveEclRate
+                       + replenish × newReplEcl) / poolBalanceM
 ```
 
-### Outputs
-
-- `lenderIRR` = computeIRR(lender cashflows)
-- `lenderNPV` = computeNPV(lender cashflows, costOfFundsPa)
-- `acrBreaches` count
-- `worstACR` minimum across all periods
-- `defaultTriggered` + `defaultMonth`
-- `cumPrepayPenaltyM`
-- `eligibilityFactor` + `finalPoolEclRate` (floating only)
+`effectiveEclRate` drifts each revolving period as lower-ECL replenishment loans blend in. Subsequent loss calculations use `effectiveEclRate`, not the static `pool.eclRate`.
 
 ---
 
-## 11. Break-even analysis
+## 7. Priority constraints (drag-drop)
 
-`runBreakeven(baseCfg, trancheType, baseEngine)` — binary search on `lossMult`.
+`A → B` means A must come before B. Drop blocked if any pair below is violated.
+
+| Pair |
+|---|
+| `expenses → sr_interest, mz_interest, sr_principal, mz_principal, jr_principal, residual` |
+| `sr_interest → mz_interest, sr_principal, jr_principal, residual` |
+| `mz_interest → mz_principal, jr_principal, residual` |
+| `sr_principal → mz_principal, jr_principal, residual` |
+| `mz_principal → jr_principal, residual` |
+| `jr_principal → residual` |
+| `cash_trap → eis_strip, residual` |
+| `eis_strip → residual` |
+| `reserve_topup → residual` |
+| `replenishment → residual` |
+
+Toggle-off always allowed.
+
+---
+
+## 8. Scenario overlay detail
+
+### Loss timing
+```
+Uniform: timingF = 1.0
+Front:   m ≤ timingPivotMonth → 1.6, m > pivot → 0.4
+Back:    m ≤ timingPivotMonth → 0.4, m > pivot → 1.6
+```
+Multiplies the period's loss amount.
+
+### CPR
+```
+monthlyCPR = 1 − (1 − cprPct/100)^(1/12)
+prepayM    = poolBalanceM × monthlyCPR
+```
+
+### Yield haircut
+```
+wacFactor = 1 − haircutBps / 10000     // multiplied into monthlyYield
+```
+
+### Shock
+```
+if m == shockMonth: lossesM += poolBalanceM × shockPct / 100
+```
+
+---
+
+## 9. Originator cashflow stream
+
+Constructed during and after the engine loop.
+
+| When | Amount pushed |
+|---|---|
+| Month 0 (initial) | `externalNotesM − poolInitial − fdPostedM − initialReserveM` |
+| Period m, `residual` step | `residual.paid` (if > 0) |
+| Period m, `eis_strip` step in `Release` mode | `strip.paid` |
+| Period m, FLG drain | `−flgAbsorbedM` |
+| Each period (servicer distribution) | `cumServicerM / periods.length` |
+| Last period (Cash FD only, if `juniorFD > 0`) | `juniorFD` |
+| Period m, retained tranche cashflows | tranche interest + principal for that month, for every `tranche.retained` where `type != Junior` OR `juniorForm == Subordinated Note` |
 
 ```
+originatorIRR = computeIRR(originatorCashflows)
+```
+
+---
+
+## 10. Break-even
+
+`runBreakeven(baseCfg, trancheType, baseEngine)`:
+```
+baseTr = baseEngine.tranches.find(type == trancheType)
+if baseTr.irr == null: return null
+if baseTr.irr ≤ 0:     return 1.0
+
 lo = 1.0, hi = 10.0
 for i in 0..19:
-    mid = (lo + hi) / 2
+    mid    = (lo + hi) / 2
     result = runWaterfallEngine({ ...baseCfg, lossMult: mid })
-    tr = result.tranches.find(t => t.type == trancheType)
-    if tr.irr <= 0: hi = mid   // broke; search lower
-    else:           lo = mid   // still positive; search higher
-    if hi - lo < 0.05: break
-
-return (lo + hi) / 2
+    irr    = result.tranches[trancheType].irr
+    if irr == null or irr ≤ 0: hi = mid
+    else:                       lo = mid
+    if hi − lo < 0.05: break
+return round((lo + hi) / 2, 2)
 ```
-
-Output is the loss-multiplier at which the tranche IRR hits zero. Reads as
-"Senior breaks at 3.2× base ECL".
-
-Uses the **full** engine config (expenses, priority order, cash trap,
-revolving, eligibility), not simplified defaults — so the break-even reflects
-the analyst's actual structure.
+Output: loss multiplier at which tranche IRR hits zero. Uses the full base config.
 
 ---
 
-## 12. Originator NPV
+## 11. NPV and IRR
 
 ```
 computeNPV(cashflows, annualRate):
     monthlyRate = annualRate / 100 / 12
-    return Σ ( cf.amount / (1 + monthlyRate)^cf.month )
+    return Σ cf.amount / (1 + monthlyRate)^cf.month     // month=0 not discounted
+
+computeIRR(cashflows):
+    Newton-Raphson on annualised rate; period units = cf.month / 12
+    Returns null if non-convergent or extreme negative
 ```
 
-The cashflow stream starts with month-0 entry = `externalNotes - pool - fdPosted`
-(net of pool transferred, note proceeds, and any Cash FD posted). No upfront
-add-back — the stream already nets everything.
-
-Positive NPV at the originator's cost of funds = deal creates value above
-their funding hurdle. Negative = deal destroys value vs alternative use of
-capital.
+`originatorNPV = computeNPV(originatorCashflows, costOfFundsPa)`.
+Month-0 entry already nets pool transfer, external notes proceeds, FD posted, reserve funded — no upfront add-back required.
 
 ---
 
-## 13. Scenario overlays
-
-Applied as modifiers to the base engine config:
-
-| Overlay | Effect |
-|---|---|
-| `lossMult` | Multiplies monthly ECL rate. 1.5× = 50% more losses |
-| `cprPct` | Annual CPR → monthly = `1 - (1 - cpr/100)^(1/12)` → applied to pool each period |
-| `haircutBps` | Reduces pool WAC by this many bps. Positive = stress (yield cut) |
-| `timing` (Uniform/Front/Back) | Multiplies monthly losses by 1.6 before pivot vs 0.4 after (Front), inverse (Back), or 1.0 (Uniform) |
-| `timingPivotMonth` | Month where Front/Back profile flips. Default 12 |
-| `shockMonth` + `shockPct` | One-off injection of `poolBalance × shockPct/100` losses at the specified month |
-
-Pre-built scenarios: Base / Mild / Severe with conventional preset values.
-Custom scenarios are deal-scoped, unlimited, named.
-
----
-
-## 14. Viability verdict
-
-Six binary tests run per scenario:
+## 12. Viability tests (per scenario)
 
 | Test | Pass criterion |
 |---|---|
-| Senior interest never short | `cumIntShortM < 0.01` |
-| Senior principal repaid by maturity | `finalM < 0.5` |
-| Senior break-even ≥ 2× base ECL | `breakEven.Senior.mult ≥ 2.0` |
-| Senior realised yield ≥ target | `senior.irr ≥ senior.couponPa - 0.001` |
+| Senior interest never short | `senior.cumIntShortM < 0.01` |
+| Senior principal repaid by maturity | `senior.finalM < 0.5` |
+| Senior break-even ≥ 2× base ECL | `breakeven(Senior) ≥ 2.0` |
+| Senior realised yield ≥ target | `senior.irr ≥ senior.couponPa/100 − 0.001` |
 | Originator residual positive | `cumOriginatorM > 0` |
 | Cash trap events ≤ 6 | `trapEvents ≤ 6` |
 
 Verdict:
-- All 6 pass → **✅ Viable**
-- Any non-senior test fails (5, 6) → **⚠ Marginal**
-- Any senior test fails (1–4) → **❌ Not viable**
+- All 6 pass → **Viable**
+- Senior tests (1–4) pass, others fail → **Marginal**
+- Any senior test fails → **Not viable**
 
-"Lock structure for Deal Note" button is enabled only when Base scenario =
-Viable.
-
----
-
-## 15. Originator economics summary
-
-```
-Total originator cashflow stream =
-  - month 0: externalNotesM - poolOutstandingM - fdPostedM     (initial)
-  + each period: residual_paid                                  (from waterfall residual)
-  + each period: eis_strip in Release mode                      (EIS direct)
-  + each period: retained tranches' coupon + principal          (per tranche.retained)
-  + each period: -flgAbsorbed (when FLG drained)               (negative — FLG calls)
-  + deal end:    juniorFD remaining (Cash FD residual release)
-  + each period: servicer fees                                  (cumServicerM / monthsCount uniformly distributed)
-```
-
-Originator IRR = `computeIRR(originatorCashflows)`.
-Originator NPV = `computeNPV(originatorCashflows, costOfFundsPa)`.
+Lock-structure button enabled only when Base scenario = Viable.
 
 ---
 
-## 16. Implementation references
+## 13. Engine outputs
 
-| Concept | Code location |
+`runWaterfallEngine(cfg)` returns:
+
+| Field | Meaning |
 |---|---|
-| Per-period loop | `src/structuring.jsx → runWaterfallEngine` |
-| Step formulas | inside the `due(id)` switch in the engine |
-| Junior form state | `juniorFD`, `flgBuffer`, `flgCalledM`, `cumLossKillSwitchHit` |
-| Cure logic | `trapActive`, `cureStreak`, `cureOcRatio`, `curePeriods` |
-| Eligibility | `computeEligibilityFactor()`, `effectiveEclRate` |
-| Term Loan engine | `src/structuring.jsx → runTermLoanEngine` |
-| Break-even | `src/structuring.jsx → runBreakeven` |
-| NPV / IRR | `computeNPV`, `computeIRR` helpers |
-| Flowchart visualisation | `src/structuring.jsx → WaterfallFlowchart` component |
+| `periods[]` | `{ month, isRevolving, poolBalanceM, collectionsM, lossesM, ocRatio, reserveM, srNotionalM, mzNotionalM, jrNotionalM, steps{ id → { due, paid, shortfall } }, residualM, trapped, hasShortfall, srShortfall, mzShortfall, poolEclRate }` |
+| `tranches[]` | `{ name, type, initialM, finalM, cumIntPaidM, cumPrPaidM, cumIntShortM, cumPrShortM, cashflowsM[], retained, irr, worstShortMonth }` |
+| `originatorCashflows[]` | Stream defined in §9 |
+| `originatorIRR` | `computeIRR(originatorCashflows)` |
+| `cumLossesM` | Total losses across deal |
+| `cumOriginatorM` | Total originator cash (cumulative count, not always == Σ originatorCashflows due to FLG sign and servicer distribution) |
+| `cumServicerM` | Total servicer fees |
+| `trapEvents` | Periods where `cash_trap` fired |
+| `juniorFDRemainingM` | Cash FD residual at end (null for non-FD forms) |
+| `flgBufferRemainingM`, `flgCalledM` | FLG state (null/0 for non-FLG forms) |
+| `cumEisM` | Total EIS strip paid |
+| `srAccelM` | Senior principal accelerated via cash trap |
+| `cumLossKillSwitchHit` | Whether kill-switch fired |
+| `eligibilityFactor` | Computed factor (§6) |
+| `finalPoolEclRate` | Final `effectiveEclRate` |
 
 ---
 
-## 17. Open dependencies / known simplifications
+## 14. Code map
 
-These are areas where the prototype runs but the engine takes shortcuts.
-Production should address them:
-
-- **Pool collections are pool-level**, not loan-level. Engine uses
-  `poolBalance / monthsLeft` for amortising and `poolBalance × 0.04` for
-  revolving. Real implementation should consume `loan_master` /
-  `loan_performance` for true loan-level schedules.
-- **ECL is uniform across periods** (with overlay-able Front/Back timing).
-  Loan-level vintage-driven loss curves not yet plumbed in — Vintage Curves
-  output (M2-A5) should feed this.
-- **Servicer cashflows uniformly distributed** to originator across deal
-  life, not period-accurate. Acceptable for IRR; not for true cashflow
-  schedule.
-- **Day count uses 365/360 factor** in a monthly model. Real Act/360 vs 30/360
-  distinctions matter only sub-monthly.
-- **Replenished loans inherit pool's WA characteristics**, adjusted by
-  eligibility factor. Real model should generate replenished loans from
-  filter results in a population sense.
+| Concept | Location in `src/structuring.jsx` |
+|---|---|
+| Per-period loop | `runWaterfallEngine` |
+| Step formulas | `due(id)` switch inside engine |
+| Junior form state | `juniorFD`, `flgBuffer`, `flgCalledM`, `isSubNote`, `isCashFD`, `isFLG` |
+| Cash trap state | `trapActive`, `cureStreak`, `cureOcRatio`, `cureRequired`, `cumLossKillSwitchHit` |
+| Eligibility | `computeEligibilityFactor()`, `effectiveEclRate` |
+| Conventions | `dayCountFactor`, `payEveryNMonths`, `lagMonths`, `collQueue` |
+| Break-even | `runBreakeven` |
+| NPV / IRR | `computeNPV`, `computeIRR` |
+| Flowchart visualisation | `WaterfallFlowchart` component |
