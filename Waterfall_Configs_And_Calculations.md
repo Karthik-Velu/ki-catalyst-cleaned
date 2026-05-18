@@ -44,8 +44,8 @@ These describe the underlying loan book transferred to the SPV. They come from t
 
 **Where the engine uses it.**
 
-- Seeds `effectiveEclRate` — the running monthly ECL the engine applies to compute losses each period.
-- Used as the base ECL for replenishment loans during the revolving window: `newReplEcl = pool.eclRate × eligibilityFactor`. See §6.
+- Drives the period losses the engine applies each month.
+- Carries over to replenishment loans during the revolving window: replenished loans inherit the loss rates of the segments they match (governed by `eligibilityRules` — see §6).
 
 **Note.** This is an *expected* loss rate, not realised. Scenario overlays apply `lossMult` on top to stress it (e.g. 1.5× = 50% more losses than expected).
 
@@ -266,7 +266,7 @@ The strip absorbs a thin first layer of losses (the period's `lossesM`) before p
 
 ## Combining credit enhancements
 
-A deal can stack credit enhancements: typical Kenyan structures have OC + Reserve + EIS, plus either Cash FD *or* FLG (rarely both, since they overlap). The waterfall handles each one independently in the per-period algorithm.
+A deal can stack credit enhancements: typical structures have OC + Reserve + EIS, plus either Cash FD *or* FLG (rarely both, since they overlap). The waterfall handles each one independently in the per-period algorithm.
 
 The protection stack from the most senior tranche's perspective is:
 
@@ -295,7 +295,7 @@ Two protective mechanisms that activate when the deal's loss performance deterio
 - `cashTrap.cureOcRatio` — OC ratio that, sustained for `curePeriods`, releases the trap.
 - `cashTrap.curePeriods` — consecutive periods of OC ≥ cure threshold required to release.
 
-**Activation and cure (plain English).**
+**Activation and cure.**
 
 When the OC ratio falls below the trigger, the trap activates *immediately*. While active, it diverts cash each period per the chosen behaviour.
 
@@ -315,7 +315,7 @@ If OC recovers briefly but then dips below the cure ratio again, the cure-period
 
 **Configuration.** `cashTrap.cumLossTriggerPct` — cumulative loss percentage at which the deal is forced into amortising mode for the remainder.
 
-**Activation (plain English).**
+**Activation.**
 
 The engine tracks total cumulative losses each period. Once those losses cross the trigger percentage of the initial pool, the kill-switch fires. From that period onwards:
 
@@ -349,37 +349,13 @@ The cash routed to replenishment grows `poolBalanceM` for the next period.
 
 ## Eligibility rules
 
-`eligibilityRules` is a filter rule tree defining the criteria new loans must meet to be eligible for replenishment. The same filter mechanism used elsewhere on the platform.
+`eligibilityRules` is a filter rule tree defining the criteria new loans must meet to be eligible for replenishment. The same filter mechanism used elsewhere on the platform — used here to govern which segments the SPV may buy into during the revolving window.
 
-### Eligibility factor
+### Replenishment ECL
 
-The engine converts the rule tree into a single quality factor:
+Replenished loans inherit the loss rates that apply to the segments they match. The initial pool was itself built from filtered segments, each carrying its own expected loss rate from the ECL model. New loans bought during replenishment continue to carry the same segment-level ECLs.
 
-```
-count  = total active conditions across eligibilityRules
-factor = 1.0 − min(0.30, count × 0.03)
-```
-
-Each active condition tightens replenishment quality by 3 percentage points, capped at 30% improvement.
-
-| Active conditions | Factor | Replenishment ECL relative to original pool |
-|---|---|---|
-| 0 | 1.00 | Same ECL |
-| 3 | 0.91 | ~9% lower |
-| 5 | 0.85 | ~15% lower |
-| 8+ | 0.76 | ~24% lower (capped) |
-
-### ECL drift
-
-The engine maintains `effectiveEclRate` — the running ECL applied to the pool each month. At close it equals `pool.eclRate`. Each time replenishment runs:
-
-```
-newReplEcl       = pool.eclRate × eligibilityFactor
-effectiveEclRate = (remainingAfter × effectiveEclRate
-                   + replenish × newReplEcl) / poolBalanceM
-```
-
-**In plain English.** New loans bought during replenishment carry a lower expected loss rate than the original pool average (because tighter eligibility filtering selects better-quality loans). Each period of replenishment blends those better-quality loans into the pool, pulling the pool's overall ECL down. The longer the revolving window runs with tight eligibility rules, the more the pool's effective loss rate improves.
+In the engine, this means the pool's effective ECL rate stays at `pool.eclRate` through the revolving window. Eligibility rules govern *which* segments are eligible for replenishment (and therefore what the segment mix looks like over time); they do not produce an automatic discount on the pool's loss rate.
 
 ---
 
@@ -538,7 +514,7 @@ Multiplies the base period loss amount. Pivot month is configurable.
 
 # 11. Per-period algorithm
 
-For each month `m` from 1 to deal maturity, the engine runs the following sequence. Each numbered step is followed by a plain-English explanation.
+For each month `m` from 1 to deal maturity, the engine runs the following sequence. Each numbered step is followed by a short explanation in italics.
 
 ```
 1. Kill-switch evaluation
@@ -565,7 +541,7 @@ For each month `m` from 1 to deal maturity, the engine runs the following sequen
    schedInt       = poolBalanceM × periodYield
    schedPr        = isRevolving ? poolBalanceM × 0.04 : poolBalanceM / monthsLeft
    timingF        = 1.0 (Uniform) | 1.6 or 0.4 per Front/Back rules
-   periodEclRate  = effectiveEclRate × (daysInPeriod / dayCountBasis) × lossMult
+   periodEclRate  = pool.eclRate × (daysInPeriod / dayCountBasis) × lossMult
    lossesM        = poolBalanceM × periodEclRate × timingF
    prepayM        = poolBalanceM × monthlyCPR
 ```
@@ -608,11 +584,9 @@ For each month `m` from 1 to deal maturity, the engine runs the following sequen
 7. Update balances for next period
    remainingAfter = max(0, poolBalanceM − schedPr − prepayM − lossesM)
    poolBalanceM   = remainingAfter + replenish
-   if replenish > 0 and poolBalanceM > 0:
-       effectiveEclRate = blend(remaining ECL, new replenishment ECL)
 ```
 
-*Reduce the pool balance by scheduled principal, prepayments, and losses. Add any cash routed to replenishment. If replenishment ran this period, recompute the pool's running ECL as a weighted average of the existing pool and the incoming loans (which carry the eligibility-adjusted ECL).*
+*Reduce the pool balance by scheduled principal, prepayments, and losses. Add any cash routed to replenishment. Replenished loans inherit segment-level loss rates (§6), so the pool's overall ECL stays unchanged through the revolving window.*
 
 ```
 8. Record period state
@@ -640,7 +614,7 @@ due = sum over expenses[] (periodic only — see §8.1)
 route: cumServicerM += paid
 ```
 
-**Plain English.** Pays the SPV's recurring operating fees: trustee, servicer, audit, paying agent, rating agency. The cash leaves the SPV to those service providers. In typical Kenyan securitisations the originator also acts as servicer, so a portion of these fees economically flows back to the originator's books — the engine reflects this by folding `cumServicerM` into the originator's cashflow stream at deal end.
+Pays the SPV's recurring operating fees: trustee, servicer, audit, paying agent, rating agency. The cash leaves the SPV to those service providers. Where the originator also acts as servicer, a portion of these fees economically flows back to the originator's books — the engine reflects this by folding `cumServicerM` into the originator's cashflow stream at deal end.
 
 ## `sr_interest`, `mz_interest`, `jr_interest`
 
@@ -652,7 +626,7 @@ route: tranche.cumIntPaidM += paid
        if paid > 0: tranche.cashflowsM.push({ month: m, amount: paid })
 ```
 
-**Plain English.** Pays the period's coupon to each tranche in seniority order. Interest accrues every month internally but is only released on payment-cycle months (every month for Monthly frequency, every 3rd month for Quarterly, every 12th for Annual). If there isn't enough cash, the shortfall is recorded but does not roll forward to next period.
+Pays the period's coupon to each tranche in seniority order. Interest accrues every month internally but is only released on payment-cycle months (every month for Monthly frequency, every 3rd month for Quarterly, every 12th for Annual). If there isn't enough cash, the shortfall is recorded but does not roll forward to next period.
 
 For Junior, this step only runs when a Junior Sub Note tranche exists (Sold or Retained).
 
@@ -672,7 +646,7 @@ route: tranche.notionalM -= paid
        if paid > 0: tranche.cashflowsM.push({ month: m, amount: paid })
 ```
 
-**Plain English.** Pays down each tranche's principal. Amortising tranches pay equal chunks across remaining cycles. Bullet tranches pay nothing until maturity, then full notional in one shot.
+Pays down each tranche's principal. Amortising tranches pay equal chunks across remaining cycles. Bullet tranches pay nothing until maturity, then full notional in one shot.
 
 For Junior, this step only runs when a Junior Sub Note tranche exists.
 
@@ -685,7 +659,7 @@ due    = max(0, target − reserveM)
 route: reserveM += paid
 ```
 
-**Plain English.** If the reserve has been drawn below its configured floor (e.g. by absorbing losses or paying senior shortfalls), divert collections back into the reserve to restore it to floor. Skipped when EIS is disabled.
+If the reserve has been drawn below its configured floor (e.g. by absorbing losses or paying senior shortfalls), divert collections back into the reserve to restore it to floor. Skipped when EIS is disabled.
 
 ## `replenishment`
 
@@ -696,13 +670,13 @@ else: due = schedPr × replenishmentPct / 100
 route: replenish = paid    (added to poolBalanceM in algorithm step 7)
 ```
 
-**Plain English.** During the revolving window, use available cash to buy new loans into the pool. The quality of those new loans is governed by `eligibilityRules` (see §6). Disabled outside the revolving window or once the kill-switch has fired.
+During the revolving window, use available cash to buy new loans into the pool. The quality of those new loans is governed by `eligibilityRules` (see §6). Disabled outside the revolving window or once the kill-switch has fired.
 
 ## `cash_trap`
 
 State and routing fully covered in §5.1.
 
-**Plain English.** When the OC ratio is below the trigger, divert what would otherwise reach subordinate steps into reserve, senior principal acceleration, or both — depending on the configured behaviour. While active, the trap also blocks junior payments and residual flows.
+When the OC ratio is below the trigger, divert what would otherwise reach subordinate steps into reserve, senior principal acceleration, or both — depending on the configured behaviour. While active, the trap also blocks junior payments and residual flows.
 
 ## `eis_strip`
 
@@ -715,7 +689,7 @@ route: paidIntoReserve = min(paid, max(0, reserveCap − reserveM))
        remainder (if any) flows through to subsequent steps
 ```
 
-**Plain English.** Carve out the configured EIS rate from pool yield, net of period losses, and route it into the reserve up to the cap. EIS always routes to reserve — there is no separate "release to originator" mode. If the reserve is already at cap, EIS contributes nothing and the strip flows through to residual instead.
+Carve out the configured EIS rate from pool yield, net of period losses, and route it into the reserve up to the cap. EIS always routes to reserve — there is no separate "release to originator" mode. If the reserve is already at cap, EIS contributes nothing and the strip flows through to residual instead.
 
 ## `residual`
 
@@ -725,7 +699,7 @@ route: cumOriginatorM += paid
        if paid > 0: originatorCashflows.push({ month: m, amount: paid })
 ```
 
-**Plain English.** The catch-all line. Any cash left after every other step has been paid goes to the originator. This is the line that captures natural deal excess spread each period.
+The catch-all line. Any cash left after every other step has been paid goes to the originator. This is the line that captures natural deal excess spread each period.
 
 ---
 
@@ -797,8 +771,6 @@ Month-0 entry already nets all initial outflows, so no upfront add-back is requi
 | `cumEisM` | Total EIS strip paid across the deal |
 | `srAccelM` | Senior principal accelerated via cash trap |
 | `killSwitchHit` | Whether the kill-switch fired |
-| `eligibilityFactor` | Final replenishment quality factor |
-| `finalPoolEclRate` | Final running ECL on the pool |
 
 ## Break-even
 
