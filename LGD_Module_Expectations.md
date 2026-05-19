@@ -32,7 +32,10 @@ segment level using that segment's observed channel mix.
 | A. Cash collections | Agri, MSME, Consumer, Group / JLG | 24–48m smooth decay | High — long tail |
 | B. Collateral sale / asset recovery | Vehicle, asset-finance, secured MSME, Solar / PAYG | 1–12m lumpy (auction or reactivation) | Low — fast cash |
 | C. Settlement / restructure | Anywhere with a workout team | 6–18m step function | Medium |
-| D. Charge-off / no recovery | Any | n/a | Pure loss |
+
+Loans with zero recovery are not a channel — they are a separate
+outcome, captured as a frequency component (§4, frequency × severity)
+or as a zero-recovery share alongside the A/B/C mix.
 
 Implications:
 
@@ -102,7 +105,7 @@ LGD is produced per cell of a chosen segmentation. Per segment:
 - Terminal recovery rate ± standard error
 - PV recovery rate ± standard error
 - Recovery curve (monthly cumulative)
-- Channel mix (probabilities for A–D)
+- Channel mix (probabilities for A–C) and zero-recovery share
 - Confidence band
 
 Thin-segment rules:
@@ -125,7 +128,8 @@ is shaky. Expected views, in priority order:
 2. **MOB-at-default histogram** — when defaults occur on the timeline.
    Sets the context for how to read the recovery curves.
 3. **Recovery channel mix** per segment — stacked bar showing the
-   A / B / C / D split. Makes blended LGD interpretable.
+   A / B / C split plus the zero-recovery share. Makes blended LGD
+   interpretable.
 4. **Segment LGD table** — observation count, terminal recovery,
    platform LGD, override LGD, override rationale. The configuration
    surface.
@@ -180,7 +184,7 @@ consistently.
 | # | Practice | Why |
 |---|---|---|
 | 1 | Anchor curves at first-default, not write-off | Preserves seasoning |
-| 2 | Fit per recovery channel (cash / sale / settlement / charge-off) | Shape and PV sensitivity differ by channel |
+| 2 | Fit per recovery channel (cash / sale / settlement) + separate zero-recovery share | Shape and PV sensitivity differ by channel; zero-recovery is an outcome, not a channel |
 | 3 | Kaplan–Meier / competing risks for censoring | Naïve averages bias low on recent defaults |
 | 4 | Report both nominal and PV LGD | Auditors want gross; ECL needs PV |
 | 5 | Discount at deal-implied yield, parameterised | Risk-free understates; baked-in breaks reproducibility |
