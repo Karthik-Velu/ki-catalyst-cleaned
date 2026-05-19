@@ -72,7 +72,29 @@ by inferring from the cashflow pattern.
 
 ---
 
-## 4. Segmentation and thin-segment handling
+## 4. Methodology options
+
+The cumulative recovery curve (§3) is the default — workout LGD from
+observed post-default cashflows. Other approaches are appropriate
+depending on data depth and channel mix:
+
+| Method | When it fits | Output |
+|---|---|---|
+| **Workout / recovery curve** | Default. Enough write-offs with full cashflow histories. | Curve + terminal LGD |
+| **Frequency × severity** | Bimodal recoveries — many zero-recoveries plus a long tail of near-full recoveries. | P(any recovery) × conditional recovery rate |
+| **Beta / fractional-response regression** | Want cross-sectional drivers (ticket, borrower, geography) at higher resolution than discrete segments. | Continuous LGD predicted from features |
+| **Collateral arithmetic** | Channel B dominates — secured / asset-finance / Solar PAYG with predictable repo-and-sale economics. | LGD = max(0, 1 − LTV × haircut) |
+| **Market / sale-price** | Charged-off books sold to a recovery agent at observable price. | Sale price ÷ outstanding |
+| **Migration / chain-ladder** | Thin write-off data; fall back to performance-bucket transitions. | Implied LGD from bucket-to-bucket flow rates |
+
+Most production setups blend two — a workout curve for time / PV, plus
+a collateral-arithmetic or regression overlay where the data supports
+it. The output to consumers remains a single LGD number per segment;
+the methodology used per segment is annotated for transparency.
+
+---
+
+## 5. Segmentation and thin-segment handling
 
 LGD is produced per cell of a chosen segmentation. Per segment:
 
@@ -92,7 +114,39 @@ Thin-segment rules:
 
 ---
 
-## 5. Validation
+## 6. Analyst views
+
+The module surfaces enough context for an analyst to interrogate the
+output, sanity-check it against intuition, and override where the model
+is shaky. Expected views, in priority order:
+
+1. **Cumulative recovery curve** per segment, with portfolio overlay
+   and a confidence band — the headline chart.
+2. **MOB-at-default histogram** — when defaults occur on the timeline.
+   Sets the context for how to read the recovery curves.
+3. **Recovery channel mix** per segment — stacked bar showing the
+   A / B / C / D split. Makes blended LGD interpretable.
+4. **Segment LGD table** — observation count, terminal recovery,
+   platform LGD, override LGD, override rationale. The configuration
+   surface.
+5. **LGD heatmap** across two dimensions (e.g. Product × Geography)
+   — surfaces where the cut matters most.
+6. **LGD distribution across segments** — histogram to spot outliers,
+   bimodality or thin clusters.
+7. **Predicted vs actual** — calibration plot from the backtest
+   (decile scatter + bias / std).
+8. **LGD by origination vintage** — trend over time; surfaces drift.
+9. **Base vs downturn overlay** — side-by-side comparison.
+10. **Recovery cost waterfall** — gross recovery → channel-specific
+    costs → net recovery. Makes the haircut explicit.
+11. **Cure-rate panel** — separately surfaced from LGD so cures are not
+    confused with recoveries.
+12. **Coverage / fallback indicator** — which segments are thin, which
+    fallback was used, and any analyst overrides with an audit trail.
+
+---
+
+## 7. Validation
 
 - **Out-of-time backtest**, not random hold-out. Train on write-offs
   before T, predict on write-offs T → T+12m. Random splits leak
@@ -105,7 +159,7 @@ Thin-segment rules:
 
 ---
 
-## 6. Downturn / stress LGD
+## 8. Downturn / stress LGD
 
 A downturn LGD sits alongside the base, for lifetime ECL and stress
 scenarios. Priority order:
@@ -121,7 +175,7 @@ consistently.
 
 ---
 
-## 7. Best-practice checklist
+## 9. Best-practice checklist
 
 | # | Practice | Why |
 |---|---|---|
@@ -139,7 +193,7 @@ consistently.
 
 ---
 
-## 8. Open questions
+## 10. Open questions
 
 1. **Cure-rate definition** — which DPD bucket counts as cured (30 DPD?
    0 DPD sustained for N months?).
